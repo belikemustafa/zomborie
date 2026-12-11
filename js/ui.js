@@ -1,4 +1,4 @@
-// AAA Mobile-Native UI Controller & Bootstrap for ZOMBORIE
+// Studio Mobile UI Controller & Bootstrap for ZOMBORIE (Custom SVG icons, zero emojis)
 
 import { LEVELS, MAPS, UPGRADES, GAME_CONSTANTS } from './config.js';
 import { SaveManager } from './storage.js';
@@ -7,14 +7,28 @@ import { ZomborieGame } from './game.js';
 
 const $ = (id) => document.getElementById(id);
 
+const UPGRADE_SVGS = {
+  troops: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 4C7.2 4 4 7.4 4 12.2V14h16v-1.8C20 7.4 16.8 4 12 4zm-9 11.5h18a1.5 1.5 0 0 1 0 3H3a1.5 1.5 0 0 1 0-3z"/></svg>`,
+  damage: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>`,
+  rate: `<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>`,
+  coin: `<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#f59e0b" stroke="#78350f" stroke-width="2"/><circle cx="12" cy="12" r="5.5" fill="#fde047"/></svg>`,
+};
+
+const LOCK_SVG = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zm-7-3a2 2 0 1 1 4 0v3h-4V7z"/></svg>`;
+
+function formatClock(sec) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 class ZomborieUI {
   constructor() {
     this.save = new SaveManager();
     this.sound = new SoundEngine(this.save.data.settings.sound);
-
-    // Cached HUD state so we NEVER touch DOM unnecessarily at 60 FPS
     this.lastHud = {};
     this.bannerTimeout = null;
+    this.resultAction = 'next';
 
     this.game = new ZomborieGame({
       canvas: $('game-canvas'),
@@ -37,7 +51,6 @@ class ZomborieUI {
   }
 
   _bindButtons() {
-    // Home Screen primary buttons
     $('btn-play-campaign').addEventListener('click', () => {
       this.sound.unlock();
       this.sound.playClick();
@@ -56,8 +69,7 @@ class ZomborieUI {
       this.sound.unlock();
       this.sound.playClick();
       this._closeAllModals();
-      const sel = this.save.data.endlessMapIndex;
-      this.game.startEndless(sel);
+      this.game.startEndless(this.save.data.endlessMapIndex);
     });
 
     $('btn-open-maps').addEventListener('click', () => {
@@ -81,7 +93,6 @@ class ZomborieUI {
       this._openModal('modal-settings');
     });
 
-    // Modal close buttons
     document.querySelectorAll('[data-close-modal]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.sound.playClick();
@@ -89,7 +100,6 @@ class ZomborieUI {
       });
     });
 
-    // HUD Pause
     $('btn-pause').addEventListener('click', () => {
       this.sound.playClick();
       this.game.pause();
@@ -118,7 +128,6 @@ class ZomborieUI {
       this.refreshMenu();
     });
 
-    // Result screen actions
     $('btn-result-primary').addEventListener('click', () => {
       this.sound.playClick();
       if (this.resultAction === 'next') {
@@ -149,7 +158,6 @@ class ZomborieUI {
       this.refreshMenu();
     });
 
-    // Settings toggles
     $('toggle-sound').addEventListener('click', () => {
       const next = !this.save.data.settings.sound;
       this.save.data.settings.sound = next;
@@ -198,13 +206,11 @@ class ZomborieUI {
     const map = MAPS[selLvl.mapIndex];
 
     $('home-coins').textContent = d.coins.toLocaleString();
-    $('home-level-badge').textContent = `LEVEL ${selLvl.id} • ${map.name.toUpperCase()}`;
-    $('home-level-sub').textContent = selLvl.name;
+    $('home-level-badge').textContent = `STAGE ${selLvl.id} • ${map.name.toUpperCase()}`;
     $('home-endless-best').textContent = d.endlessBestWave > 0
-      ? `BEST WAVE ${d.endlessBestWave} • ${d.endlessBestScore.toLocaleString()} PTS`
-      : `MAX ${GAME_CONSTANTS.ENDLESS_TROOP_CAP} TROOPS • POWER OVERDRIVE`;
+      ? `BEST W${d.endlessBestWave}`
+      : `${GAME_CONSTANTS.ENDLESS_TROOP_CAP} CAP`;
 
-    // Show upgrade notification dot if player can afford any upgrade
     const canBuy = UPGRADES.some((u) => d.coins >= this.save.getUpgradeCost(u.id));
     $('armory-dot').style.display = canBuy ? 'block' : 'none';
 
@@ -219,7 +225,6 @@ class ZomborieUI {
     MAPS.forEach((map, mIdx) => {
       const card = document.createElement('div');
       card.className = 'world-card';
-      card.style.setProperty('--world-accent', map.accent);
 
       const header = document.createElement('div');
       header.className = 'world-header';
@@ -227,7 +232,6 @@ class ZomborieUI {
       header.innerHTML = `
         <span class="world-badge">${map.badge}</span>
         <div class="world-title">${map.name}</div>
-        <div class="world-sub">${map.subtitle}</div>
       `;
       card.appendChild(header);
 
@@ -244,7 +248,7 @@ class ZomborieUI {
         btn.className = `lvl-tile ${unlocked ? 'unlocked' : 'locked'} ${selected ? 'selected' : ''}`;
         btn.disabled = !unlocked;
         btn.innerHTML = `
-          <div class="lvl-num">${unlocked ? lvl.id : '🔒'}</div>
+          <div class="lvl-num">${unlocked ? lvl.id : LOCK_SVG}</div>
           <div class="lvl-name">${lvl.name}</div>
           <div class="lvl-stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
         `;
@@ -272,7 +276,7 @@ class ZomborieUI {
     const currentSel = this.save.data.endlessMapIndex;
 
     const options = [
-      { idx: -1, name: 'All Maps Cycle', sub: 'Shifts biome every Boss!', grad: 'linear-gradient(135deg, #ec4899, #8b5cf6, #06b6d4)' },
+      { idx: -1, name: 'Cycle All', sub: 'ROTATE ON BOSS', grad: 'linear-gradient(135deg, #334155, #b91c1c, #0e7490)' },
       ...MAPS.map((m, idx) => ({ idx, name: m.name, sub: m.badge, grad: m.previewGradient })),
     ];
 
@@ -306,19 +310,17 @@ class ZomborieUI {
       const row = document.createElement('div');
       row.className = 'upgrade-row';
       row.innerHTML = `
-        <div class="upg-icon">${u.icon}</div>
+        <div class="upg-icon">${UPGRADE_SVGS[u.icon] || ''}</div>
         <div class="upg-info">
-          <div class="upg-title">${u.name} <span class="upg-lvl">LV.${lvl}/${u.maxLevel}</span></div>
-          <div class="upg-desc">${u.desc}</div>
+          <div class="upg-title">${u.name} <span class="upg-lvl">LV ${lvl}/${u.maxLevel}</span></div>
           <div class="upg-stat">${u.effectText(lvl)}</div>
         </div>
         <button class="upg-buy ${affordable ? 'can-buy' : ''}" ${affordable ? '' : 'disabled'}>
-          ${isMax ? 'MAX' : `🪙 ${cost}`}
+          ${isMax ? 'MAX' : `${cost}`}
         </button>
       `;
 
-      const buyBtn = row.querySelector('.upg-buy');
-      buyBtn.addEventListener('click', () => {
+      row.querySelector('.upg-buy').addEventListener('click', () => {
         if (this.save.buyUpgrade(u.id)) {
           this.sound.playGateFlip();
           this._renderArmory();
@@ -333,7 +335,7 @@ class ZomborieUI {
     const s = this.save.data.settings;
     $('toggle-sound').textContent = s.sound ? 'ON' : 'OFF';
     $('toggle-sound').classList.toggle('is-on', s.sound);
-    $('toggle-quality').textContent = s.quality === 'high' ? 'ULTRA 60' : 'BATTERY 60';
+    $('toggle-quality').textContent = s.quality === 'high' ? 'HIGH' : 'MED';
     $('toggle-quality').classList.toggle('is-on', s.quality === 'high');
     $('toggle-haptics').textContent = s.haptics ? 'ON' : 'OFF';
     $('toggle-haptics').classList.toggle('is-on', s.haptics);
@@ -347,7 +349,7 @@ class ZomborieUI {
     clearTimeout(this.bannerTimeout);
     this.bannerTimeout = setTimeout(() => {
       el.classList.remove('show');
-    }, 2300);
+    }, 2200);
   }
 
   handleEvent(type, payload = {}) {
@@ -358,11 +360,11 @@ class ZomborieUI {
       $('hud-boss-wrap').classList.remove('active');
       $('hud-progress-wrap').style.display = 'flex';
       if (payload.mode === 'campaign') {
-        $('hud-stage-tag').textContent = `LVL ${payload.level.id} • ${payload.map.name}`;
-        this._showBanner(`LEVEL ${payload.level.id}`, payload.level.name.toUpperCase(), 'info');
+        $('hud-stage-tag').textContent = `STAGE ${payload.level.id} • ${payload.map.name}`;
+        this._showBanner(`STAGE ${payload.level.id}`, payload.level.name.toUpperCase(), 'info');
       } else {
         $('hud-stage-tag').textContent = `ENDLESS • ${payload.map.name}`;
-        this._showBanner('ENDLESS SURVIVAL', `MAX ${GAME_CONSTANTS.ENDLESS_TROOP_CAP} SQUAD CAP • OVERDRIVE`, 'endless');
+        this._showBanner('ENDLESS', `CAP ${GAME_CONSTANTS.ENDLESS_TROOP_CAP} • SURVIVE`, 'endless');
       }
       return;
     }
@@ -375,12 +377,17 @@ class ZomborieUI {
     if (type === 'BOSS_WARNING') {
       $('hud-boss-wrap').classList.add('active');
       $('hud-progress-wrap').style.display = 'none';
-      this._showBanner('⚠ BOSS INCOMING', payload.name, 'boss');
+      this._showBanner('BOSS INCOMING', payload.name, 'boss');
+      return;
+    }
+
+    if (type === 'THREAT_UP') {
+      this._showBanner(`MINUTE ${payload.minute}`, 'HORDE THREAT ESCALATING', 'boss');
       return;
     }
 
     if (type === 'WAVE_BANNER') {
-      this._showBanner(`WAVE ${payload.wave}`, 'HORDE INTENSIFYING!', 'endless');
+      this._showBanner(`WAVE ${payload.wave}`, 'DEFEND THE BRIDGE', 'endless');
       return;
     }
 
@@ -388,7 +395,7 @@ class ZomborieUI {
       $('hud-stage-tag').textContent = `ENDLESS • ${payload.map.name}`;
       $('hud-boss-wrap').classList.remove('active');
       $('hud-progress-wrap').style.display = 'flex';
-      this._showBanner('ZONE CLEARED!', `ENTERING ${payload.map.name.toUpperCase()}`, 'good');
+      this._showBanner('SECTOR CLEARED', payload.map.name.toUpperCase(), 'good');
       return;
     }
 
@@ -405,63 +412,64 @@ class ZomborieUI {
     if (type === 'VICTORY') {
       this.showScreen('screen-result');
       $('result-card').className = 'result-card is-victory';
-      $('result-title').textContent = 'VICTORY!';
-      $('result-sub').textContent = `LEVEL ${payload.level.id} CLEARED • ${payload.level.name}`;
+      $('result-title').textContent = 'VICTORY';
+      $('result-sub').textContent = `STAGE ${payload.level.id} • ${payload.level.name}`;
       $('result-stars').style.display = 'flex';
       $('result-stars').innerHTML = [1, 2, 3].map((n) => `<span class="star ${n <= payload.stars ? 'earned' : ''}">★</span>`).join('');
-      $('stat-a-label').textContent = 'ZOMBIES SLAIN';
+      $('stat-a-label').textContent = 'KILLS';
       $('stat-a-val').textContent = payload.kills;
-      $('stat-b-label').textContent = 'TROOPS LEFT';
+      $('stat-b-label').textContent = 'TROOPS';
       $('stat-b-val').textContent = payload.troopsLeft;
-      $('stat-c-label').textContent = 'COINS EARNED';
+      $('stat-c-label').textContent = 'GOLD';
       $('stat-c-val').textContent = `+${payload.coins}`;
 
       this.resultAction = payload.level.id < 15 ? 'next' : 'retry';
-      $('btn-result-primary').querySelector('.btn-main').textContent = payload.level.id < 15 ? `NEXT LEVEL ${payload.level.id + 1} ▶` : 'PLAY AGAIN ↻';
+      $('btn-result-primary').querySelector('.btn-label').textContent = payload.level.id < 15 ? `STAGE ${payload.level.id + 1}` : 'REPLAY';
       return;
     }
 
     if (type === 'DEFEAT') {
       this.showScreen('screen-result');
       $('result-card').className = 'result-card is-defeat';
-      $('result-title').textContent = 'SQUAD OVERRUN';
-      $('result-sub').textContent = `LEVEL ${payload.level.id} • UPGRADE ARMORY & RETRY`;
+      $('result-title').textContent = 'OVERRUN';
+      $('result-sub').textContent = `STAGE ${payload.level.id} FAILED`;
       $('result-stars').style.display = 'none';
-      $('stat-a-label').textContent = 'ZOMBIES SLAIN';
+      $('stat-a-label').textContent = 'KILLS';
       $('stat-a-val').textContent = payload.kills;
-      $('stat-b-label').textContent = 'LEVEL';
+      $('stat-b-label').textContent = 'STAGE';
       $('stat-b-val').textContent = payload.level.id;
-      $('stat-c-label').textContent = 'COINS KEPT';
+      $('stat-c-label').textContent = 'GOLD';
       $('stat-c-val').textContent = `+${payload.coins}`;
       this.resultAction = 'retry';
-      $('btn-result-primary').querySelector('.btn-main').textContent = 'RETRY LEVEL ↻';
+      $('btn-result-primary').querySelector('.btn-label').textContent = 'RETRY';
       return;
     }
 
     if (type === 'ENDLESS_OVER') {
       this.showScreen('screen-result');
       $('result-card').className = 'result-card is-endless';
-      $('result-title').textContent = payload.isNewBest ? 'NEW RECORD!' : 'ENDLESS COMPLETE';
-      $('result-sub').textContent = `SURVIVED TO WAVE ${payload.wave} • PWR ×${payload.powerMult.toFixed(1)}`;
+      $('result-title').textContent = payload.isNewBest ? 'NEW RECORD' : 'RUN OVER';
+      $('result-sub').textContent = `TIME ${formatClock(payload.timeSec)} • WAVE ${payload.wave}`;
       $('result-stars').style.display = 'none';
       $('stat-a-label').textContent = 'SCORE';
       $('stat-a-val').textContent = payload.score.toLocaleString();
-      $('stat-b-label').textContent = 'ZOMBIES SLAIN';
+      $('stat-b-label').textContent = 'KILLS';
       $('stat-b-val').textContent = payload.kills;
-      $('stat-c-label').textContent = 'COINS EARNED';
+      $('stat-c-label').textContent = 'GOLD';
       $('stat-c-val').textContent = `+${payload.coins}`;
       this.resultAction = 'retry-endless';
-      $('btn-result-primary').querySelector('.btn-main').textContent = 'PLAY ENDLESS AGAIN ↻';
+      $('btn-result-primary').querySelector('.btn-label').textContent = 'RUN AGAIN';
     }
   }
 
   updateHud(d) {
     const prev = this.lastHud;
 
-    const troopStr = d.mode === 'endless' ? `${d.troops}/${d.cap}` : `${d.troops}`;
+    const isCapped = Number.isFinite(d.cap);
+    const troopStr = isCapped ? `${d.troops}/${d.cap}` : `${d.troops}`;
     if (d.force || prev.troopStr !== troopStr) {
       $('hud-troops').textContent = troopStr;
-      $('hud-troop-pill').classList.toggle('is-capped', d.troops >= d.cap);
+      $('hud-troop-pill').classList.toggle('is-capped', isCapped && d.troops >= d.cap);
       prev.troopStr = troopStr;
     }
 
@@ -474,11 +482,6 @@ class ZomborieUI {
     if (d.force || prev.coins !== d.coins) {
       $('hud-coins').textContent = d.coins;
       prev.coins = d.coins;
-    }
-
-    if (d.force || prev.fps !== d.fps) {
-      $('hud-fps').textContent = `${d.fps} FPS`;
-      prev.fps = d.fps;
     }
 
     if (d.bossActive) {
@@ -496,11 +499,14 @@ class ZomborieUI {
       }
     } else {
       const pct = Math.round(d.progress * 100);
-      if (d.force || prev.pct !== pct || prev.wave !== d.wave) {
+      if (d.force || prev.pct !== pct || prev.wave !== d.wave || prev.runSec !== d.runSec) {
         $('hud-progress-fill').style.width = `${pct}%`;
-        $('hud-progress-label').textContent = d.mode === 'endless' ? `WAVE ${d.wave} • ${d.score.toLocaleString()}` : `${pct}%`;
+        $('hud-progress-label').textContent = d.mode === 'endless'
+          ? `${formatClock(d.runSec)} • W${d.wave}`
+          : `${pct}%`;
         prev.pct = pct;
         prev.wave = d.wave;
+        prev.runSec = d.runSec;
       }
     }
   }

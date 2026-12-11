@@ -1,5 +1,5 @@
-// High-performance 3D Instanced Entities & Object Pools for ZOMBORIE
-// Zero per-frame GC allocations in hot loops for locked 60 FPS on mobile
+// High-Performance Articulated 3D Instanced Entities & Object Pools for ZOMBORIE
+// Articulated leg strides, arm lunges, dual-layer luminous plasma bolts, muzzle flashes & 5 Boss AI archetypes
 
 import * as THREE from '../vendor/three.module.min.js';
 import { GAME_CONSTANTS, WEAPONS } from './config.js';
@@ -34,7 +34,6 @@ export class ParticlePool {
     this.gravity = new Float32Array(this.max);
     this.cursor = 0;
 
-    // Initialize hidden
     _dummy.scale.set(0, 0, 0);
     _dummy.updateMatrix();
     for (let i = 0; i < this.max; i++) {
@@ -62,7 +61,7 @@ export class ParticlePool {
       this.vz[i] = Math.sin(angle) * spd;
       this.maxLife[i] = 0.25 + Math.random() * 0.35;
       this.life[i] = this.maxLife[i];
-      this.scale[i] = size * (0.65 + Math.random() * 0.7);
+      this.scale[i] = size * (0.65 + Math.random() * 0.75);
       this.gravity[i] = grav;
 
       this.mesh.setColorAt(i, _color);
@@ -118,20 +117,31 @@ export class ParticlePool {
 }
 
 // ============================================================================
-// 2. INSTANCED BULLET POOL
+// 2. HIGH-VISIBILITY DUAL-LAYER PLASMA BULLET POOL (Halo + Blazing White Core)
 // ============================================================================
 export class BulletPool {
   constructor(scene, sharedGeos) {
     this.max = GAME_CONSTANTS.MAX_BULLETS;
-    const mat = new THREE.MeshBasicMaterial({
+
+    // Outer luminous plasma halo (vivid color, unmistakable even on bright concrete/snow!)
+    const outerMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.92,
     });
-    this.mesh = new THREE.InstancedMesh(sharedGeos.bulletGeo, mat, this.max);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
-    scene.add(this.mesh);
+    this.outerMesh = new THREE.InstancedMesh(sharedGeos.bulletGeo, outerMat, this.max);
+    this.outerMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.outerMesh.frustumCulled = false;
+    scene.add(this.outerMesh);
+
+    // Blazing pure-white inner hot core
+    const coreMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+    });
+    this.coreMesh = new THREE.InstancedMesh(sharedGeos.bulletGeo, coreMat, this.max);
+    this.coreMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.coreMesh.frustumCulled = false;
+    scene.add(this.coreMesh);
 
     this.active = new Uint8Array(this.max);
     this.px = new Float32Array(this.max);
@@ -144,20 +154,24 @@ export class BulletPool {
     this.sx = new Float32Array(this.max);
     this.sy = new Float32Array(this.max);
     this.sz = new Float32Array(this.max);
-    this.colorHex = new Uint32Array(this.max);
+    this.cx = new Float32Array(this.max);
+    this.cy = new Float32Array(this.max);
+    this.cz = new Float32Array(this.max);
     this.cursor = 0;
 
     _dummy.scale.set(0, 0, 0);
     _dummy.updateMatrix();
     for (let i = 0; i < this.max; i++) {
-      this.mesh.setMatrixAt(i, _dummy.matrix);
-      this.mesh.setColorAt(i, _color.setHex(0x38e8ff));
+      this.outerMesh.setMatrixAt(i, _dummy.matrix);
+      this.coreMesh.setMatrixAt(i, _dummy.matrix);
+      this.outerMesh.setColorAt(i, _color.setHex(0x00e5ff));
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.outerMesh.instanceMatrix.needsUpdate = true;
+    this.coreMesh.instanceMatrix.needsUpdate = true;
+    if (this.outerMesh.instanceColor) this.outerMesh.instanceColor.needsUpdate = true;
   }
 
-  spawn(x, y, z, vx, vz, damage, aoe, colorHex, scaleArr) {
+  spawn(x, y, z, vx, vz, damage, aoe, colorHex, scaleArr, coreScaleArr) {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.max;
 
@@ -172,17 +186,21 @@ export class BulletPool {
     this.sx[i] = scaleArr[0];
     this.sy[i] = scaleArr[1];
     this.sz[i] = scaleArr[2];
-    this.colorHex[i] = colorHex;
+    const cs = coreScaleArr || [scaleArr[0] * 0.48, scaleArr[1] * 0.48, scaleArr[2] * 0.72];
+    this.cx[i] = cs[0];
+    this.cy[i] = cs[1];
+    this.cz[i] = cs[2];
 
-    this.mesh.setColorAt(i, _color.setHex(colorHex));
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    this.outerMesh.setColorAt(i, _color.setHex(colorHex));
+    if (this.outerMesh.instanceColor) this.outerMesh.instanceColor.needsUpdate = true;
   }
 
   kill(i) {
     this.active[i] = 0;
     _dummy.scale.set(0, 0, 0);
     _dummy.updateMatrix();
-    this.mesh.setMatrixAt(i, _dummy.matrix);
+    this.outerMesh.setMatrixAt(i, _dummy.matrix);
+    this.coreMesh.setMatrixAt(i, _dummy.matrix);
   }
 
   clear() {
@@ -190,9 +208,11 @@ export class BulletPool {
     _dummy.scale.set(0, 0, 0);
     _dummy.updateMatrix();
     for (let i = 0; i < this.max; i++) {
-      this.mesh.setMatrixAt(i, _dummy.matrix);
+      this.outerMesh.setMatrixAt(i, _dummy.matrix);
+      this.coreMesh.setMatrixAt(i, _dummy.matrix);
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.outerMesh.instanceMatrix.needsUpdate = true;
+    this.coreMesh.instanceMatrix.needsUpdate = true;
   }
 
   update(dt) {
@@ -206,24 +226,34 @@ export class BulletPool {
         continue;
       }
 
+      const yaw = Math.atan2(-this.vx[i], -this.vz[i]);
+
       _dummy.position.set(this.px[i], this.py[i], this.pz[i]);
-      _dummy.rotation.set(0, 0, 0);
+      _dummy.rotation.set(0, yaw, 0);
       _dummy.scale.set(this.sx[i], this.sy[i], this.sz[i]);
       _dummy.updateMatrix();
-      this.mesh.setMatrixAt(i, _dummy.matrix);
+      this.outerMesh.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(this.px[i], this.py[i] + 0.05, this.pz[i] - 0.12);
+      _dummy.scale.set(this.cx[i], this.cy[i], this.cz[i]);
+      _dummy.updateMatrix();
+      this.coreMesh.setMatrixAt(i, _dummy.matrix);
     }
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.outerMesh.instanceMatrix.needsUpdate = true;
+    this.coreMesh.instanceMatrix.needsUpdate = true;
   }
 }
 
 // ============================================================================
-// 3. INSTANCED SQUAD MANAGER (with hard cap + overflow power promotion!)
+// 3. ARTICULATED INSTANCED SQUAD MANAGER
+//    - Campaign: UNCAPPED troop count (up to 160 visually rendered + full DPS scaling!)
+//    - Endless:  STRICT 60-troop cap + overflow -> Veteran Power promotion
 // ============================================================================
 export class SquadManager {
   constructor(scene, sharedGeos) {
     this.scene = scene;
-    this.maxRenderCap = GAME_CONSTANTS.CAMPAIGN_TROOP_CAP;
-    this.cap = GAME_CONSTANTS.CAMPAIGN_TROOP_CAP;
+    this.maxRenderCap = GAME_CONSTANTS.CAMPAIGN_VISUAL_RENDER_CAP;
+    this.cap = Infinity; // Infinity in Campaign, 60 in Endless
     this.count = 8;
 
     this.x = 0;
@@ -233,44 +263,53 @@ export class SquadManager {
     this.weaponId = 0;
     this.fireRateMult = 1.0;
     this.damageMult = 1.0;
-    this.overflowPower = 1.0; // Boosted when troops hit cap in Endless / Campaign!
-    this.heroTimer = 0; // Active golden Heavy Mech Hero companion
+    this.overflowPower = 1.0;
+    this.heroTimer = 0;
     this.fireAccumulator = 0;
     this.shootIndex = 0;
     this.elapsed = 0;
     this.hitFlash = 0;
 
-    // Precomputed golden-angle phyllotaxis offsets for tight circular crowd
+    // Precomputed phyllotaxis crowd formation offsets for up to 160 soldiers
     this.offsetsX = new Float32Array(this.maxRenderCap);
     this.offsetsZ = new Float32Array(this.maxRenderCap);
     this.curX = new Float32Array(this.maxRenderCap);
     this.curZ = new Float32Array(this.maxRenderCap);
     this.phase = new Float32Array(this.maxRenderCap);
     this.recoil = new Float32Array(this.maxRenderCap);
+    this.spawnPop = new Float32Array(this.maxRenderCap);
+    this.muzzleFlash = new Float32Array(this.maxRenderCap);
 
     const goldenAngle = 2.399963229728653;
     for (let i = 0; i < this.maxRenderCap; i++) {
-      const r = i === 0 ? 0 : 0.49 * Math.sqrt(i);
+      const r = i === 0 ? 0 : 0.44 * Math.sqrt(i);
       const theta = i * goldenAngle;
-      this.offsetsX[i] = Math.cos(theta) * r * 1.06;
-      this.offsetsZ[i] = Math.sin(theta) * r * 0.92;
+      this.offsetsX[i] = Math.cos(theta) * r * 1.04;
+      this.offsetsZ[i] = Math.sin(theta) * r * 0.90;
       this.phase[i] = Math.random() * Math.PI * 2;
+      this.spawnPop[i] = 1.0;
     }
 
-    // 5 InstancedMesh layers for stylized glossy blue-helmeted soldiers
-    this.helmetMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.22, metalness: 0.18 });
-    this.headMat = new THREE.MeshStandardMaterial({ color: 0xffd5b0, roughness: 0.65 });
-    this.torsoMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 });
-    this.legsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.7 });
-    this.gunMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.65 });
+    // Detailed tactile materials
+    this.helmetMat = new THREE.MeshStandardMaterial({ color: 0x29b6f6, roughness: 0.22, metalness: 0.18 });
+    this.headMat = new THREE.MeshStandardMaterial({ color: 0xffd2a6, roughness: 0.62 });
+    this.torsoMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.52 });
+    this.packMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.2 });
+    this.legsMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.68 });
+    this.gunMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.32, metalness: 0.7 });
+    this.muzzleMat = new THREE.MeshBasicMaterial({ color: 0x7df9ff, transparent: true, opacity: 0.95 });
+    this.shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.24, depthWrite: false });
 
     this.helmets = this._makeInstanced(sharedGeos.helmetGeo, this.helmetMat, true);
     this.heads = this._makeInstanced(sharedGeos.headGeo, this.headMat, false);
     this.torsos = this._makeInstanced(sharedGeos.torsoGeo, this.torsoMat, true);
-    this.legs = this._makeInstanced(sharedGeos.legsGeo, this.legsMat, true);
+    this.packs = this._makeInstanced(sharedGeos.packGeo, this.packMat, false);
+    this.legsL = this._makeInstanced(sharedGeos.legLGeo, this.legsMat, true);
+    this.legsR = this._makeInstanced(sharedGeos.legRGeo, this.legsMat, true);
     this.guns = this._makeInstanced(sharedGeos.gunGeo, this.gunMat, false);
+    this.muzzles = this._makeInstanced(sharedGeos.muzzleGeo, this.muzzleMat, false);
+    this.shadows = this._makeInstanced(sharedGeos.shadowDiscGeo, this.shadowMat, false);
 
-    // Optional front-line Heavy Hero Mech mesh
     this.heroMesh = this._buildHeroMesh();
     this.heroMesh.visible = false;
     scene.add(this.heroMesh);
@@ -297,32 +336,34 @@ export class SquadManager {
       metalness: 0.75,
     });
     const glow = new THREE.MeshStandardMaterial({
-      color: 0x38e8ff,
-      emissive: 0x38e8ff,
-      emissiveIntensity: 0.9,
+      color: 0x00e5ff,
+      emissive: 0x00e5ff,
+      emissiveIntensity: 0.95,
     });
-    const legs = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.7, 0.45), armor);
-    legs.position.y = 0.35;
-    legs.castShadow = true;
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.92, 0.62), armor);
-    torso.position.y = 1.15;
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.72, 0.42), armor);
+    legL.position.set(-0.22, 0.36, 0);
+    legL.castShadow = true;
+    const legR = legL.clone();
+    legR.position.x = 0.22;
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.94, 0.64), armor);
+    torso.position.y = 1.16;
     torso.castShadow = true;
     const helm = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 10), armor);
-    helm.position.y = 1.85;
+    helm.position.y = 1.88;
     helm.castShadow = true;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.3), glow);
-    visor.position.set(0, 1.86, -0.3);
-    const cannonL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.95, 8), glow);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.16, 0.3), glow);
+    visor.position.set(0, 1.88, -0.3);
+    const cannonL = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.0, 8), glow);
     cannonL.rotation.x = Math.PI / 2;
-    cannonL.position.set(-0.62, 1.25, -0.45);
+    cannonL.position.set(-0.64, 1.26, -0.48);
     const cannonR = cannonL.clone();
-    cannonR.position.x = 0.62;
-    g.add(legs, torso, helm, visor, cannonL, cannonR);
+    cannonR.position.x = 0.64;
+    g.add(legL, legR, torso, helm, visor, cannonL, cannonR);
     return g;
   }
 
   reset(startCount, cap, baseDamageMult, baseFireRateMult) {
-    this.cap = Math.min(this.maxRenderCap, cap);
+    this.cap = cap; // Infinity for uncapped Campaign, 60 for Endless
     this.count = Math.max(1, Math.min(this.cap, startCount));
     this.x = 0;
     this.targetX = 0;
@@ -342,8 +383,14 @@ export class SquadManager {
       this.curX[i] = this.offsetsX[i];
       this.curZ[i] = GAME_CONSTANTS.PLAYER_Z + this.offsetsZ[i];
       this.recoil[i] = 0;
+      this.spawnPop[i] = 1.0;
+      this.muzzleFlash[i] = 0;
     }
     this._updateMatrices(0);
+  }
+
+  getVisibleCount() {
+    return Math.min(this.count, this.maxRenderCap);
   }
 
   getTotalPowerMult() {
@@ -351,46 +398,50 @@ export class SquadManager {
   }
 
   getCrowdRadius() {
-    if (this.count <= 1) return 0.55;
-    return Math.min(3.85, 0.52 * Math.sqrt(this.count) + 0.35);
+    const vis = this.getVisibleCount();
+    if (vis <= 1) return 0.55;
+    return Math.min(4.15, 0.48 * Math.sqrt(vis) + 0.35);
   }
 
   setTargetX(nx) {
-    const radius = this.getCrowdRadius() * 0.62;
-    const limit = Math.max(1.2, GAME_CONSTANTS.ROAD_HALF - 0.65 - radius);
+    const radius = this.getCrowdRadius() * 0.56;
+    const limit = Math.max(1.15, GAME_CONSTANTS.ROAD_HALF - 0.6 - radius);
     this.targetX = Math.max(-limit, Math.min(limit, nx));
   }
 
-  // Returns { added, overflow, powerGained }
   addTroops(delta) {
     const before = this.count;
     const raw = before + delta;
 
     if (delta > 0) {
-      if (raw > this.cap) {
+      if (Number.isFinite(this.cap) && raw > this.cap) {
         const added = Math.max(0, this.cap - before);
         const overflow = raw - this.cap;
         this.count = this.cap;
-        for (let i = before; i < this.count; i++) {
-          this.curX[i] = this.x + this.offsetsX[i];
-          this.curZ[i] = GAME_CONSTANTS.PLAYER_Z + this.offsetsZ[i];
-        }
-        // Convert excess troops into permanent run firepower so Endless cap feels awesome!
-        const powerGain = overflow * 0.035;
-        this.overflowPower = Math.min(6.5, this.overflowPower + powerGain);
+        this._initNewRecruits(before, this.count);
+        const powerGain = overflow * 0.032;
+        this.overflowPower = Math.min(6.0, this.overflowPower + powerGain);
         this._syncHelmetTierColor();
         return { added, overflow, powerGained: powerGain };
       }
       this.count = Math.round(raw);
-      for (let i = before; i < this.count; i++) {
-        this.curX[i] = this.x + this.offsetsX[i];
-        this.curZ[i] = GAME_CONSTANTS.PLAYER_Z + this.offsetsZ[i];
-      }
+      this._initNewRecruits(before, this.count);
+      this._syncHelmetTierColor();
       return { added: this.count - before, overflow: 0, powerGained: 0 };
     } else {
       this.count = Math.max(0, Math.round(raw));
       this.hitFlash = 0.14;
       return { added: this.count - before, overflow: 0, powerGained: 0 };
+    }
+  }
+
+  _initNewRecruits(fromIdx, toIdx) {
+    const start = Math.max(0, fromIdx);
+    const end = Math.min(this.maxRenderCap, toIdx);
+    for (let i = start; i < end; i++) {
+      this.curX[i] = this.x + this.offsetsX[i];
+      this.curZ[i] = GAME_CONSTANTS.PLAYER_Z + this.offsetsZ[i];
+      this.spawnPop[i] = 0.01; // triggers crisp spring bounce-in!
     }
   }
 
@@ -406,19 +457,18 @@ export class SquadManager {
       this._syncWeaponAppearance();
       return { upgraded: true, weapon: WEAPONS[this.weaponId] };
     }
-    // Already at max weapon or same tier: boost run damage & fire rate!
-    this.overflowPower = Math.min(6.5, this.overflowPower + 0.22);
-    this.fireRateMult = Math.min(3.2, this.fireRateMult + 0.08);
+    this.overflowPower = Math.min(6.0, this.overflowPower + 0.2);
+    this.fireRateMult = Math.min(3.0, this.fireRateMult + 0.07);
     this._syncHelmetTierColor();
     return { upgraded: false, weapon: WEAPONS[this.weaponId] };
   }
 
   boostFireRate(amount) {
-    this.fireRateMult = Math.min(3.2, this.fireRateMult + amount);
+    this.fireRateMult = Math.min(3.0, this.fireRateMult + amount);
   }
 
   boostPower(amount) {
-    this.overflowPower = Math.min(6.5, this.overflowPower + amount);
+    this.overflowPower = Math.min(6.0, this.overflowPower + amount);
     this._syncHelmetTierColor();
   }
 
@@ -431,21 +481,21 @@ export class SquadManager {
     const w = WEAPONS[this.weaponId];
     this.gunMat.color.setHex(w.gunColor);
     this.gunMat.emissive.setHex(w.accentColor);
-    this.gunMat.emissiveIntensity = this.weaponId === 0 ? 0.1 : 0.35;
+    this.gunMat.emissiveIntensity = this.weaponId === 0 ? 0.12 : 0.38;
+    this.muzzleMat.color.setHex(w.color);
   }
 
   _syncHelmetTierColor() {
-    // Classic glossy sky-blue helmets; glow electric cyan -> golden veteran when capped & overcharged!
-    if (this.overflowPower >= 2.2) {
+    if (this.overflowPower >= 2.2 || this.count >= 160) {
       this.helmetMat.color.setHex(0xfacc15);
       this.helmetMat.emissive.setHex(0xd97706);
-      this.helmetMat.emissiveIntensity = 0.28;
-    } else if (this.overflowPower >= 1.35) {
+      this.helmetMat.emissiveIntensity = 0.25;
+    } else if (this.overflowPower >= 1.35 || this.count >= 90) {
       this.helmetMat.color.setHex(0x22d3ee);
       this.helmetMat.emissive.setHex(0x0284c7);
       this.helmetMat.emissiveIntensity = 0.22;
     } else {
-      this.helmetMat.color.setHex(0x38bdf8);
+      this.helmetMat.color.setHex(0x29b6f6);
       this.helmetMat.emissive.setHex(0x0369a1);
       this.helmetMat.emissiveIntensity = 0.1;
     }
@@ -456,42 +506,41 @@ export class SquadManager {
     if (this.hitFlash > 0) {
       this.hitFlash = Math.max(0, this.hitFlash - dt);
       this.torsoMat.emissive.setHex(this.hitFlash > 0 ? 0xef4444 : 0x000000);
-      this.torsoMat.emissiveIntensity = this.hitFlash > 0 ? 0.65 : 0;
+      this.torsoMat.emissiveIntensity = this.hitFlash > 0 ? 0.7 : 0;
     }
 
-    // Smooth lateral follow with crisp mobile responsiveness
     const prevX = this.x;
-    const radius = this.getCrowdRadius() * 0.62;
-    const limit = Math.max(1.2, GAME_CONSTANTS.ROAD_HALF - 0.65 - radius);
+    const radius = this.getCrowdRadius() * 0.56;
+    const limit = Math.max(1.15, GAME_CONSTANTS.ROAD_HALF - 0.6 - radius);
     this.targetX = Math.max(-limit, Math.min(limit, this.targetX));
     this.x += (this.targetX - this.x) * Math.min(1, dt * 16);
     this.velX = (this.x - prevX) / Math.max(0.001, dt);
 
-    // Update Hero Mech companion
+    // Update Heavy Mech Hero companion
     if (this.heroTimer > 0 && isPlaying) {
       this.heroTimer -= dt;
       if (this.heroTimer <= 0) {
         this.heroMesh.visible = false;
       } else {
-        const frontZ = GAME_CONSTANTS.PLAYER_Z - this.getCrowdRadius() - 0.65;
-        this.heroMesh.position.set(this.x, Math.abs(Math.sin(this.elapsed * 9)) * 0.12, frontZ);
-        this.heroMesh.rotation.z = -this.velX * 0.015;
-        this.heroFireTimer += dt * 7.5;
+        const frontZ = GAME_CONSTANTS.PLAYER_Z - this.getCrowdRadius() - 0.7;
+        this.heroMesh.position.set(this.x, Math.abs(Math.sin(this.elapsed * 9)) * 0.14, frontZ);
+        this.heroMesh.rotation.z = -this.velX * 0.016;
+        this.heroFireTimer += dt * 7.2;
         while (this.heroFireTimer >= 1) {
           this.heroFireTimer -= 1;
           const dmg = 3.2 * this.getTotalPowerMult();
-          bulletPool.spawn(this.x - 0.55, 1.22, frontZ - 0.8, 0, -76, dmg, 1.4, 0xfacc15, [0.24, 0.24, 1.4]);
-          bulletPool.spawn(this.x + 0.55, 1.22, frontZ - 0.8, 0, -76, dmg, 1.4, 0xfacc15, [0.24, 0.24, 1.4]);
+          bulletPool.spawn(this.x - 0.56, 1.24, frontZ - 0.9, 0, -76, dmg, 1.4, 0xffd000, [0.44, 0.44, 2.3], [0.22, 0.22, 1.65]);
+          bulletPool.spawn(this.x + 0.56, 1.24, frontZ - 0.9, 0, -76, dmg, 1.4, 0xffd000, [0.44, 0.44, 2.3], [0.22, 0.22, 1.65]);
         }
       }
     }
 
-    // Auto-fire bullet stream (smartly scales visual bolts while preserving 100% real squad DPS!)
+    // Auto-fire bullet stream with vibrant visibility & muzzle flashes
     if (isPlaying && this.count > 0) {
       const weapon = WEAPONS[this.weaponId];
-      // Visual fire cadence caps around 44 volleys/sec while excess soldiers boost per-bolt damage seamlessly
+      const visCount = this.getVisibleCount();
       const rawShotsPerSec = this.count * weapon.fireRate * this.fireRateMult;
-      const visualShotsPerSec = Math.min(46, Math.max(4, Math.sqrt(this.count) * weapon.fireRate * this.fireRateMult * 2.15));
+      const visualShotsPerSec = Math.min(54, Math.max(5.5, Math.sqrt(this.count) * weapon.fireRate * this.fireRateMult * 2.4));
       const dpsConsolidation = rawShotsPerSec / Math.max(1, visualShotsPerSec);
       const perBoltDamage = (weapon.damage * this.getTotalPowerMult() * dpsConsolidation) / weapon.boltsPerShot;
 
@@ -499,26 +548,27 @@ export class SquadManager {
       let firedThisFrame = false;
       while (this.fireAccumulator >= 1) {
         this.fireAccumulator -= 1;
-        // Pick a front/random shooter inside the squad so bullets stream evenly across the crowd width
-        const shooterIdx = this.shootIndex % this.count;
-        this.shootIndex = (this.shootIndex + 1) % Math.max(1, this.count);
+        const shooterIdx = this.shootIndex % Math.max(1, visCount);
+        this.shootIndex = (this.shootIndex + 1) % Math.max(1, visCount);
         this.recoil[shooterIdx] = 1.0;
+        this.muzzleFlash[shooterIdx] = 0.085;
 
-        const sx = this.curX[shooterIdx];
-        const sz = this.curZ[shooterIdx] - 0.55;
+        const sx = this.curX[shooterIdx] + 0.22;
+        const sz = this.curZ[shooterIdx] - 0.95;
         for (let b = 0; b < weapon.boltsPerShot; b++) {
-          const fan = weapon.boltsPerShot > 1 ? (b - (weapon.boltsPerShot - 1) / 2) * 2.2 : 0;
-          const vx = fan + (Math.random() - 0.5) * weapon.spread * 28;
+          const fan = weapon.boltsPerShot > 1 ? (b - (weapon.boltsPerShot - 1) / 2) * 2.3 : 0;
+          const vx = fan + (Math.random() - 0.5) * weapon.spread * 26;
           bulletPool.spawn(
             sx + (Math.random() - 0.5) * 0.14,
-            0.92,
+            0.94,
             sz,
             vx,
             -weapon.projectileSpeed,
             perBoltDamage,
             weapon.aoeRadius,
             weapon.color,
-            weapon.scale
+            weapon.scale,
+            weapon.coreScale
           );
         }
         firedThisFrame = true;
@@ -532,58 +582,115 @@ export class SquadManager {
   }
 
   _updateMatrices(dt) {
-    const lean = Math.max(-0.22, Math.min(0.22, -this.velX * 0.012));
+    const lean = Math.max(-0.24, Math.min(0.24, -this.velX * 0.014));
+    const visCount = this.getVisibleCount();
 
     for (let i = 0; i < this.maxRenderCap; i++) {
-      if (i >= this.count) {
+      if (i >= visCount) {
         _dummy.scale.set(0, 0, 0);
         _dummy.updateMatrix();
         this.helmets.setMatrixAt(i, _dummy.matrix);
         this.heads.setMatrixAt(i, _dummy.matrix);
         this.torsos.setMatrixAt(i, _dummy.matrix);
-        this.legs.setMatrixAt(i, _dummy.matrix);
+        this.packs.setMatrixAt(i, _dummy.matrix);
+        this.legsL.setMatrixAt(i, _dummy.matrix);
+        this.legsR.setMatrixAt(i, _dummy.matrix);
         this.guns.setMatrixAt(i, _dummy.matrix);
+        this.muzzles.setMatrixAt(i, _dummy.matrix);
+        this.shadows.setMatrixAt(i, _dummy.matrix);
         continue;
       }
 
-      // Organic front-to-back spring follow so sliding feels fluid like a real mobile crowd
       const desiredX = this.x + this.offsetsX[i];
       const desiredZ = GAME_CONSTANTS.PLAYER_Z + this.offsetsZ[i];
-      const followRate = Math.min(1, dt * (15 - Math.min(6, i * 0.08)));
+      const followRate = Math.min(1, dt * (16 - Math.min(7, i * 0.05)));
       if (dt > 0) {
         this.curX[i] += (desiredX - this.curX[i]) * followRate;
-        this.curZ[i] += (desiredZ - this.curZ[i]) * Math.min(1, dt * 12);
+        this.curZ[i] += (desiredZ - this.curZ[i]) * Math.min(1, dt * 13);
       } else {
         this.curX[i] = desiredX;
         this.curZ[i] = desiredZ;
       }
 
-      if (this.recoil[i] > 0) {
-        this.recoil[i] = Math.max(0, this.recoil[i] - dt * 12);
+      // Recruit pop-in spring animation (overshoots slightly to 1.18 then settles at 1.0)
+      let popScale = 1.0;
+      if (this.spawnPop[i] < 1.0) {
+        this.spawnPop[i] = Math.min(1.0, this.spawnPop[i] + dt * 4.4);
+        const t = this.spawnPop[i];
+        popScale = t < 0.7 ? 0.25 + (t / 0.7) * 0.93 : 1.18 - ((t - 0.7) / 0.3) * 0.18;
       }
 
-      const runWave = Math.sin(this.elapsed * 13.5 + this.phase[i]);
-      const bobY = Math.abs(runWave) * 0.11;
-      const swayZ = runWave * 0.06 + lean;
-      const recoilKick = this.recoil[i] * 0.09;
+      if (this.recoil[i] > 0) this.recoil[i] = Math.max(0, this.recoil[i] - dt * 14);
+      if (this.muzzleFlash[i] > 0) this.muzzleFlash[i] = Math.max(0, this.muzzleFlash[i] - dt);
 
-      _dummy.position.set(this.curX[i], bobY, this.curZ[i] + recoilKick);
-      _dummy.rotation.set(-recoilKick * 0.4, 0, swayZ);
-      _dummy.scale.set(1, 1, 1);
+      // Articulated running stride cycle
+      const stride = Math.sin(this.elapsed * 14.5 + this.phase[i]);
+      const bobY = Math.abs(stride) * 0.12 * popScale;
+      const hipTwist = stride * 0.10;
+      const swayZ = stride * 0.055 + lean;
+      const recoilKick = this.recoil[i] * 0.11;
+
+      const cx = this.curX[i];
+      const cz = this.curZ[i];
+
+      // Upper body (helmet, head, torso, pack)
+      _dummy.position.set(cx, bobY, cz + recoilKick);
+      _dummy.rotation.set(-recoilKick * 0.45 + 0.06, hipTwist, swayZ);
+      _dummy.scale.set(popScale, popScale, popScale);
       _dummy.updateMatrix();
-
       this.helmets.setMatrixAt(i, _dummy.matrix);
       this.heads.setMatrixAt(i, _dummy.matrix);
       this.torsos.setMatrixAt(i, _dummy.matrix);
-      this.legs.setMatrixAt(i, _dummy.matrix);
+      this.packs.setMatrixAt(i, _dummy.matrix);
+
+      // Gun kicks back slightly more crisply on shots
+      _dummy.position.set(cx, bobY, cz + recoilKick * 1.6);
+      _dummy.rotation.set(recoilKick * 0.35, hipTwist, swayZ);
+      _dummy.updateMatrix();
       this.guns.setMatrixAt(i, _dummy.matrix);
+
+      // Articulated Left & Right Legs striding in opposite phase!
+      const legSwing = stride * 0.72;
+      _dummy.position.set(cx - 0.11 * popScale, 0.52 * popScale + bobY * 0.5, cz);
+      _dummy.rotation.set(legSwing, 0, lean * 0.5);
+      _dummy.scale.set(popScale, popScale, popScale);
+      _dummy.updateMatrix();
+      this.legsL.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(cx + 0.11 * popScale, 0.52 * popScale + bobY * 0.5, cz);
+      _dummy.rotation.set(-legSwing, 0, lean * 0.5);
+      _dummy.updateMatrix();
+      this.legsR.setMatrixAt(i, _dummy.matrix);
+
+      // Bright Muzzle Flash at rifle tip
+      if (this.muzzleFlash[i] > 0) {
+        const ms = (0.7 + Math.random() * 0.6) * (this.muzzleFlash[i] / 0.085);
+        _dummy.position.set(cx + 0.24, 0.86 + bobY, cz - 1.05);
+        _dummy.rotation.set(this.elapsed * 20, this.elapsed * 18, i);
+        _dummy.scale.set(ms, ms, ms * 1.4);
+      } else {
+        _dummy.scale.set(0, 0, 0);
+      }
+      _dummy.updateMatrix();
+      this.muzzles.setMatrixAt(i, _dummy.matrix);
+
+      // Grounded Contact Shadow
+      _dummy.position.set(cx, 0.03, cz);
+      _dummy.rotation.set(0, 0, 0);
+      _dummy.scale.set(popScale, 1, popScale);
+      _dummy.updateMatrix();
+      this.shadows.setMatrixAt(i, _dummy.matrix);
     }
 
     this.helmets.instanceMatrix.needsUpdate = true;
     this.heads.instanceMatrix.needsUpdate = true;
     this.torsos.instanceMatrix.needsUpdate = true;
-    this.legs.instanceMatrix.needsUpdate = true;
+    this.packs.instanceMatrix.needsUpdate = true;
+    this.legsL.instanceMatrix.needsUpdate = true;
+    this.legsR.instanceMatrix.needsUpdate = true;
     this.guns.instanceMatrix.needsUpdate = true;
+    this.muzzles.instanceMatrix.needsUpdate = true;
+    this.shadows.instanceMatrix.needsUpdate = true;
   }
 }
 
@@ -601,7 +708,7 @@ export class GateManager {
     return this.pairCounter++;
   }
 
-  spawnGate({ x, z, width = 4.9, type = 'add', value = 10, hpPerStep = 4, pairId = 0 }) {
+  spawnGate({ x, z, width = 4.9, type = 'add', value = 10, hpPerStep = 5, pairId = 0 }) {
     const group = new THREE.Group();
     group.position.set(x, 0, z);
 
@@ -623,7 +730,6 @@ export class GateManager {
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(width - 0.36, 2.75), panelMat);
     panel.position.set(0, 1.55, 0);
 
-    // Industrial steel frame pillars (matching the red/blue frames in the Short!)
     const frameColor = isSpecial ? 0xf59e0b : isGood ? 0x0284c7 : 0xdc2626;
     const frameMat = new THREE.MeshStandardMaterial({
       color: frameColor,
@@ -661,7 +767,7 @@ export class GateManager {
       width,
       type,
       value,
-      hpPerStep: Math.max(1.5, hpPerStep),
+      hpPerStep: Math.max(2, hpPerStep),
       dmgAccum: 0,
       pairId,
       hitPulse: 0,
@@ -685,7 +791,7 @@ export class GateManager {
       subLabel = 'FIRE RATE';
       label = `+${gate.value}%`;
     } else if (gate.type === 'power') {
-      subLabel = 'SQUAD PWR';
+      subLabel = 'FIREPOWER';
       label = `+${gate.value}%`;
     }
 
@@ -713,22 +819,21 @@ export class GateManager {
     const wasGood = gate.isGood;
 
     if (gate.type === 'add') {
-      gate.value = Math.min(80, gate.value + steps);
+      gate.value = Math.min(90, gate.value + steps);
     } else if (gate.type === 'mul') {
       if (gate.value < 2) {
         gate.value = 2;
-      } else if (gate.value < 3 && steps >= 2) {
+      } else if (gate.value < 3 && steps >= 3) {
         gate.value = 3;
       }
     } else if (gate.type === 'rate' || gate.type === 'power') {
-      gate.value = Math.min(80, gate.value + steps * 2);
+      gate.value = Math.min(75, gate.value + steps * 2);
     }
 
     this._redrawGate(gate);
     if (!wasGood && gate.isGood) {
-      // Iconic RED -> BLUE flip!!
       sound.playGateFlip();
-      particles.burst(gate.x, 1.6, gate.z, 0x38bdf8, 16, 8, 1.2, 10);
+      particles.burst(gate.x, 1.6, gate.z, 0x38bdf8, 18, 9, 1.25, 10);
     } else {
       sound.playGateTick(gate.isGood);
     }
@@ -758,9 +863,9 @@ export class GateManager {
       g.group.position.z = g.z;
 
       if (g.hitPulse > 0) {
-        g.hitPulse = Math.max(0, g.hitPulse - dt * 7);
-        const s = 1 + g.hitPulse * 0.08;
-        g.group.scale.set(s, 1 + g.hitPulse * 0.06, 1);
+        g.hitPulse = Math.max(0, g.hitPulse - dt * 8);
+        const s = 1 + g.hitPulse * 0.085;
+        g.group.scale.set(s, 1 + g.hitPulse * 0.07, 1);
       } else {
         g.group.scale.set(1, 1, 1);
       }
@@ -807,6 +912,7 @@ export class BarrelManager {
       isExplosive,
       speedMult,
       hitFlash: 0,
+      wobble: 0,
       destroyed: false,
       radius: 1.05,
     };
@@ -818,6 +924,7 @@ export class BarrelManager {
     if (barrel.destroyed) return false;
     barrel.hp -= damage;
     barrel.hitFlash = 0.12;
+    barrel.wobble = (Math.random() > 0.5 ? 1 : -1) * 0.18;
     const shown = Math.max(0, Math.ceil(barrel.hp));
     if (shown !== barrel.lastShownHp) {
       barrel.lastShownHp = shown;
@@ -852,16 +959,22 @@ export class BarrelManager {
 
       b.z += scrollSpeed * b.speedMult * dt;
       b.group.position.z = b.z;
-      // Rotate reward trophy perched on top so it catches the eye!
-      b.rewardMesh.rotation.y = this.elapsed * 2.1 + i;
-      b.rewardMesh.position.y = 1.72 + Math.sin(this.elapsed * 4.5 + i) * 0.08;
+      b.rewardMesh.rotation.y = this.elapsed * 2.3 + i;
+      b.rewardMesh.position.y = 1.72 + Math.sin(this.elapsed * 4.8 + i) * 0.1;
+
+      if (Math.abs(b.wobble) > 0.002) {
+        b.wobble *= Math.max(0, 1 - dt * 14);
+        b.mesh.rotation.z = b.wobble;
+      } else {
+        b.mesh.rotation.z = 0;
+      }
 
       if (b.hitFlash > 0) {
         b.hitFlash = Math.max(0, b.hitFlash - dt);
-        const squash = 1 + b.hitFlash * 0.85;
-        b.mesh.scale.set(squash, 1 - b.hitFlash * 0.35, squash);
+        const squash = 1 + b.hitFlash * 0.9;
+        b.mesh.scale.set(squash, 1 - b.hitFlash * 0.4, squash);
         b.mat.emissive.setHex(0xffffff);
-        b.mat.emissiveIntensity = b.hitFlash * 4.2;
+        b.mat.emissiveIntensity = b.hitFlash * 4.5;
       } else {
         b.mesh.scale.set(1, 1, 1);
         b.mat.emissiveIntensity = 0;
@@ -871,13 +984,13 @@ export class BarrelManager {
 }
 
 // ============================================================================
-// 6. INSTANCED ZOMBIE HORDE MANAGER
+// 6. DETAILED ARTICULATED ZOMBIE HORDE MANAGER
 // ============================================================================
 const ZOMBIE_TYPES = {
-  walker:   { hp: 12, speed: 4.5, scale: 1.0,  skin: 0x65a30d, shirt: 0x92400e, hat: 0x78350f, dmg: 1, coins: 4,  hasHat: true },
-  runner:   { hp: 8,  speed: 8.2, scale: 0.9,  skin: 0x84cc16, shirt: 0xb91c1c, hat: 0x000000, dmg: 1, coins: 5,  hasHat: false },
-  brute:    { hp: 46, speed: 3.1, scale: 1.48, skin: 0x3f6212, shirt: 0x334155, hat: 0x1e293b, dmg: 2, coins: 12, hasHat: true },
-  exploder: { hp: 18, speed: 5.5, scale: 1.12, skin: 0xa3e635, shirt: 0xea580c, hat: 0xfacc15, dmg: 2, coins: 10, hasHat: true },
+  walker:   { hp: 13, speed: 4.8, scale: 1.04, skin: 0x65a30d, shirt: 0x854d0e, hat: 0x713f12, dmg: 1, coins: 4,  hasHat: true },
+  runner:   { hp: 9,  speed: 8.8, scale: 0.94, skin: 0x84cc16, shirt: 0xb91c1c, hat: 0x000000, dmg: 1, coins: 5,  hasHat: false },
+  brute:    { hp: 54, speed: 3.5, scale: 1.54, skin: 0x3f6212, shirt: 0x334155, hat: 0x1e293b, dmg: 3, coins: 12, hasHat: true },
+  exploder: { hp: 20, speed: 5.8, scale: 1.14, skin: 0xa3e635, shirt: 0xea580c, hat: 0xfacc15, dmg: 2, coins: 10, hasHat: true },
 };
 
 export class ZombieManager {
@@ -886,18 +999,30 @@ export class ZombieManager {
     this.max = GAME_CONSTANTS.MAX_ZOMBIES;
     this.elapsed = 0;
 
-    // 5 instanced layers -> 120 zombies in 5 draw calls!
-    this.headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55 });
+    this.headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.54 });
+    this.eyeMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     this.torsoMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7 });
-    this.armsMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
-    this.legsMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+    this.armsMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58 });
+    this.legsMat = new THREE.MeshStandardMaterial({ color: 0x273244, roughness: 0.78 });
     this.hatMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+    this.tankMat = new THREE.MeshStandardMaterial({
+      color: 0xf97316,
+      emissive: 0xea580c,
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+    });
+    this.shadowMat = new THREE.MeshBasicMaterial({ color: 0x0f172a, transparent: true, opacity: 0.26, depthWrite: false });
 
     this.heads = this._makeInstanced(sharedGeos.zHeadGeo, this.headMat, true);
+    this.eyes = this._makeInstanced(sharedGeos.zEyesGeo, this.eyeMat, false);
     this.torsos = this._makeInstanced(sharedGeos.zTorsoGeo, this.torsoMat, true);
-    this.arms = this._makeInstanced(sharedGeos.zArmsGeo, this.armsMat, false);
-    this.legs = this._makeInstanced(sharedGeos.zLegsGeo, this.legsMat, true);
+    this.armsL = this._makeInstanced(sharedGeos.zArmLGeo, this.armsMat, false);
+    this.armsR = this._makeInstanced(sharedGeos.zArmRGeo, this.armsMat, false);
+    this.legsL = this._makeInstanced(sharedGeos.zLegLGeo, this.legsMat, true);
+    this.legsR = this._makeInstanced(sharedGeos.zLegRGeo, this.legsMat, true);
     this.hats = this._makeInstanced(sharedGeos.zHatGeo, this.hatMat, false);
+    this.tanks = this._makeInstanced(sharedGeos.zTankGeo, this.tankMat, false);
+    this.shadows = this._makeInstanced(sharedGeos.shadowDiscGeo, this.shadowMat, false);
 
     this.active = new Uint8Array(this.max);
     this.px = new Float32Array(this.max);
@@ -908,7 +1033,8 @@ export class ZombieManager {
     this.scale = new Float32Array(this.max);
     this.phase = new Float32Array(this.max);
     this.flash = new Float32Array(this.max);
-    this.typeIdx = new Uint8Array(this.max); // 0 walker, 1 runner, 2 brute, 3 exploder
+    this.flinch = new Float32Array(this.max);
+    this.typeIdx = new Uint8Array(this.max);
     this.dmg = new Uint8Array(this.max);
     this.coins = new Uint8Array(this.max);
     this.hasHat = new Uint8Array(this.max);
@@ -917,18 +1043,17 @@ export class ZombieManager {
     this.hatHex = new Uint32Array(this.max);
 
     this.activeCount = 0;
-    // Pre-initialize instanceColor buffers before first WebGL render so USE_INSTANCING_COLOR compiles cleanly
+
+    // Pre-init instanceColor buffers before first render
     _color.setHex(0x65a30d);
     for (let i = 0; i < this.max; i++) {
       this.heads.setColorAt(i, _color);
-      this.arms.setColorAt(i, _color);
+      this.armsL.setColorAt(i, _color);
+      this.armsR.setColorAt(i, _color);
       this.torsos.setColorAt(i, _color);
       this.hats.setColorAt(i, _color);
     }
-    if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
-    if (this.arms.instanceColor) this.arms.instanceColor.needsUpdate = true;
-    if (this.torsos.instanceColor) this.torsos.instanceColor.needsUpdate = true;
-    if (this.hats.instanceColor) this.hats.instanceColor.needsUpdate = true;
+    this._flagColorDirty();
     this.clear();
   }
 
@@ -941,7 +1066,15 @@ export class ZombieManager {
     return m;
   }
 
-  spawn(typeName, x, z, hpScale = 1.0) {
+  _flagColorDirty() {
+    if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
+    if (this.armsL.instanceColor) this.armsL.instanceColor.needsUpdate = true;
+    if (this.armsR.instanceColor) this.armsR.instanceColor.needsUpdate = true;
+    if (this.torsos.instanceColor) this.torsos.instanceColor.needsUpdate = true;
+    if (this.hats.instanceColor) this.hats.instanceColor.needsUpdate = true;
+  }
+
+  spawn(typeName, x, z, hpScale = 1.0, speedScale = 1.0, dmgBonus = 0) {
     let slot = -1;
     for (let i = 0; i < this.max; i++) {
       if (!this.active[i]) { slot = i; break; }
@@ -954,34 +1087,41 @@ export class ZombieManager {
     this.pz[slot] = z;
     this.maxHp[slot] = Math.max(4, def.hp * hpScale);
     this.hp[slot] = this.maxHp[slot];
-    this.speed[slot] = def.speed * (0.9 + Math.random() * 0.22);
+    this.speed[slot] = def.speed * speedScale * (0.9 + Math.random() * 0.24);
     this.scale[slot] = def.scale;
     this.phase[slot] = Math.random() * Math.PI * 2;
     this.flash[slot] = 0;
+    this.flinch[slot] = 0;
     this.typeIdx[slot] = typeName === 'exploder' ? 3 : typeName === 'brute' ? 2 : typeName === 'runner' ? 1 : 0;
-    this.dmg[slot] = def.dmg;
+    this.dmg[slot] = Math.min(8, def.dmg + dmgBonus);
     this.coins[slot] = def.coins;
-    this.hasHat[slot] = def.hasHat && Math.random() > 0.35 ? 1 : 0;
+    this.hasHat[slot] = def.hasHat && Math.random() > 0.3 ? 1 : 0;
     this.skinHex[slot] = def.skin;
     this.shirtHex[slot] = def.shirt;
     this.hatHex[slot] = def.hat;
 
     this.heads.setColorAt(slot, _color.setHex(def.skin));
-    this.arms.setColorAt(slot, _color.setHex(def.skin));
+    this.armsL.setColorAt(slot, _color.setHex(def.skin));
+    this.armsR.setColorAt(slot, _color.setHex(def.skin));
     this.torsos.setColorAt(slot, _color.setHex(def.shirt));
     this.hats.setColorAt(slot, _color.setHex(def.hat));
-    if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
-    if (this.arms.instanceColor) this.arms.instanceColor.needsUpdate = true;
-    if (this.torsos.instanceColor) this.torsos.instanceColor.needsUpdate = true;
-    if (this.hats.instanceColor) this.hats.instanceColor.needsUpdate = true;
+    this._flagColorDirty();
 
     this.activeCount++;
     return slot;
   }
 
-  spawnPack(centerX, centerZ, count, hpScale, mix = { walker: 0.72, runner: 0.16, brute: 0.07, exploder: 0.05 }) {
-    const spreadX = Math.min(3.6, 0.7 + Math.sqrt(count) * 0.55);
-    const spreadZ = Math.min(6.0, 0.9 + Math.sqrt(count) * 0.85);
+  spawnPack(
+    centerX,
+    centerZ,
+    count,
+    hpScale,
+    mix = { walker: 0.7, runner: 0.17, brute: 0.08, exploder: 0.05 },
+    speedScale = 1.0,
+    dmgBonus = 0
+  ) {
+    const spreadX = Math.min(4.0, 0.75 + Math.sqrt(count) * 0.58);
+    const spreadZ = Math.min(7.5, 0.95 + Math.sqrt(count) * 0.92);
     for (let i = 0; i < count; i++) {
       const r = Math.random();
       let type = 'walker';
@@ -989,16 +1129,19 @@ export class ZombieManager {
       else if (r < mix.exploder + mix.brute) type = 'brute';
       else if (r < mix.exploder + mix.brute + mix.runner) type = 'runner';
 
-      const ox = Math.max(-GAME_CONSTANTS.ROAD_HALF + 0.9, Math.min(GAME_CONSTANTS.ROAD_HALF - 0.9, centerX + (Math.random() - 0.5) * spreadX * 2));
+      const ox = Math.max(-GAME_CONSTANTS.ROAD_HALF + 0.85, Math.min(GAME_CONSTANTS.ROAD_HALF - 0.85, centerX + (Math.random() - 0.5) * spreadX * 2));
       const oz = centerZ + (Math.random() - 0.5) * spreadZ * 2;
-      this.spawn(type, ox, oz, hpScale);
+      this.spawn(type, ox, oz, hpScale, speedScale, dmgBonus);
     }
   }
 
   damage(slot, amount) {
     if (!this.active[slot]) return null;
     this.hp[slot] -= amount;
-    this.flash[slot] = 0.09;
+    this.flash[slot] = 0.085;
+    this.flinch[slot] = 1.0;
+    // Visceral bullet knockback!
+    this.pz[slot] -= this.typeIdx[slot] === 2 ? 0.12 : 0.34;
     if (this.hp[slot] <= 0) {
       const result = {
         x: this.px[slot],
@@ -1021,10 +1164,15 @@ export class ZombieManager {
     _dummy.scale.set(0, 0, 0);
     _dummy.updateMatrix();
     this.heads.setMatrixAt(slot, _dummy.matrix);
+    this.eyes.setMatrixAt(slot, _dummy.matrix);
     this.torsos.setMatrixAt(slot, _dummy.matrix);
-    this.arms.setMatrixAt(slot, _dummy.matrix);
-    this.legs.setMatrixAt(slot, _dummy.matrix);
+    this.armsL.setMatrixAt(slot, _dummy.matrix);
+    this.armsR.setMatrixAt(slot, _dummy.matrix);
+    this.legsL.setMatrixAt(slot, _dummy.matrix);
+    this.legsR.setMatrixAt(slot, _dummy.matrix);
     this.hats.setMatrixAt(slot, _dummy.matrix);
+    this.tanks.setMatrixAt(slot, _dummy.matrix);
+    this.shadows.setMatrixAt(slot, _dummy.matrix);
   }
 
   clear() {
@@ -1034,20 +1182,30 @@ export class ZombieManager {
     _dummy.updateMatrix();
     for (let i = 0; i < this.max; i++) {
       this.heads.setMatrixAt(i, _dummy.matrix);
+      this.eyes.setMatrixAt(i, _dummy.matrix);
       this.torsos.setMatrixAt(i, _dummy.matrix);
-      this.arms.setMatrixAt(i, _dummy.matrix);
-      this.legs.setMatrixAt(i, _dummy.matrix);
+      this.armsL.setMatrixAt(i, _dummy.matrix);
+      this.armsR.setMatrixAt(i, _dummy.matrix);
+      this.legsL.setMatrixAt(i, _dummy.matrix);
+      this.legsR.setMatrixAt(i, _dummy.matrix);
       this.hats.setMatrixAt(i, _dummy.matrix);
+      this.tanks.setMatrixAt(i, _dummy.matrix);
+      this.shadows.setMatrixAt(i, _dummy.matrix);
     }
-    this._flagDirty();
+    this._flagMatrixDirty();
   }
 
-  _flagDirty() {
+  _flagMatrixDirty() {
     this.heads.instanceMatrix.needsUpdate = true;
+    this.eyes.instanceMatrix.needsUpdate = true;
     this.torsos.instanceMatrix.needsUpdate = true;
-    this.arms.instanceMatrix.needsUpdate = true;
-    this.legs.instanceMatrix.needsUpdate = true;
+    this.armsL.instanceMatrix.needsUpdate = true;
+    this.armsR.instanceMatrix.needsUpdate = true;
+    this.legsL.instanceMatrix.needsUpdate = true;
+    this.legsR.instanceMatrix.needsUpdate = true;
     this.hats.instanceMatrix.needsUpdate = true;
+    this.tanks.instanceMatrix.needsUpdate = true;
+    this.shadows.instanceMatrix.needsUpdate = true;
   }
 
   update(dt, scrollSpeed, squadX) {
@@ -1057,12 +1215,13 @@ export class ZombieManager {
     for (let i = 0; i < this.max; i++) {
       if (!this.active[i]) continue;
 
-      this.pz[i] += (scrollSpeed * 0.45 + this.speed[i]) * dt;
+      this.pz[i] += (scrollSpeed * 0.44 + this.speed[i]) * dt;
 
-      // Subtle homing toward squad once close so combat is tense
-      if (this.pz[i] > -24 && this.pz[i] < 2) {
+      // Aggressive homing toward squad as they get close
+      if (this.pz[i] > -28 && this.pz[i] < 2.2) {
         const dx = squadX - this.px[i];
-        this.px[i] += Math.sign(dx) * Math.min(Math.abs(dx), 2.3 * dt);
+        const steer = this.typeIdx[i] === 1 ? 3.4 : 2.5;
+        this.px[i] += Math.sign(dx) * Math.min(Math.abs(dx), steer * dt);
       }
 
       if (this.pz[i] > GAME_CONSTANTS.DESPAWN_Z) {
@@ -1070,7 +1229,8 @@ export class ZombieManager {
         continue;
       }
 
-      // Hit-flash white emissive simulation via instance color
+      if (this.flinch[i] > 0) this.flinch[i] = Math.max(0, this.flinch[i] - dt * 10);
+
       if (this.flash[i] > 0) {
         this.flash[i] -= dt;
         if (this.flash[i] > 0) {
@@ -1084,18 +1244,28 @@ export class ZombieManager {
         }
       }
 
-      const w = Math.sin(this.elapsed * (this.typeIdx[i] === 1 ? 15 : 10) + this.phase[i]);
+      const isRunner = this.typeIdx[i] === 1;
+      const isBrute = this.typeIdx[i] === 2;
+      const cadence = isRunner ? 15.5 : isBrute ? 7.2 : 10.2;
+      const stride = Math.sin(this.elapsed * cadence + this.phase[i]);
       const s = this.scale[i];
-      _dummy.position.set(this.px[i], Math.abs(w) * 0.14 * s, this.pz[i]);
-      _dummy.rotation.set(0.12, 0, w * 0.16);
+      const zx = this.px[i];
+      const zz = this.pz[i];
+      const lungeLean = zz > -14 ? 0.22 : 0.10;
+      const flinchPitch = -this.flinch[i] * 0.28;
+      const bobY = Math.abs(stride) * 0.14 * s;
+      const limpRoll = stride * (isRunner ? 0.11 : 0.19);
+
+      // Head, Eyes, Torso
+      _dummy.position.set(zx, bobY, zz);
+      _dummy.rotation.set(lungeLean + flinchPitch, Math.sin(this.elapsed * 3 + this.phase[i]) * 0.12, limpRoll);
       _dummy.scale.set(s, s, s);
       _dummy.updateMatrix();
-
       this.heads.setMatrixAt(i, _dummy.matrix);
+      this.eyes.setMatrixAt(i, _dummy.matrix);
       this.torsos.setMatrixAt(i, _dummy.matrix);
-      this.arms.setMatrixAt(i, _dummy.matrix);
-      this.legs.setMatrixAt(i, _dummy.matrix);
 
+      // Hat (if present)
       if (this.hasHat[i]) {
         this.hats.setMatrixAt(i, _dummy.matrix);
       } else {
@@ -1103,24 +1273,67 @@ export class ZombieManager {
         _dummy.updateMatrix();
         this.hats.setMatrixAt(i, _dummy.matrix);
       }
+
+      // Radioactive Tank (Exploders only)
+      if (this.typeIdx[i] === 3) {
+        _dummy.position.set(zx, bobY, zz);
+        _dummy.rotation.set(lungeLean + flinchPitch, 0, limpRoll);
+        _dummy.scale.set(s, s, s);
+        _dummy.updateMatrix();
+        this.tanks.setMatrixAt(i, _dummy.matrix);
+      } else {
+        _dummy.scale.set(0, 0, 0);
+        _dummy.updateMatrix();
+        this.tanks.setMatrixAt(i, _dummy.matrix);
+      }
+
+      // Articulated Outstretched Clawing Arms
+      const armReach = -0.18 + Math.sin(this.elapsed * (cadence * 0.85) + this.phase[i]) * 0.34;
+      _dummy.position.set(zx - 0.32 * s, 0.96 * s + bobY, zz + 0.06 * s);
+      _dummy.rotation.set(armReach + flinchPitch, 0.12, limpRoll * 0.6);
+      _dummy.scale.set(s, s, s);
+      _dummy.updateMatrix();
+      this.armsL.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(zx + 0.32 * s, 0.96 * s + bobY, zz + 0.06 * s);
+      _dummy.rotation.set(-armReach + flinchPitch, -0.12, limpRoll * 0.6);
+      _dummy.updateMatrix();
+      this.armsR.setMatrixAt(i, _dummy.matrix);
+
+      // Articulated Shambling / Sprinting Legs
+      const legSwing = stride * (isRunner ? 0.85 : 0.62);
+      _dummy.position.set(zx - 0.12 * s, 0.52 * s + bobY * 0.4, zz);
+      _dummy.rotation.set(legSwing, 0, 0);
+      _dummy.updateMatrix();
+      this.legsL.setMatrixAt(i, _dummy.matrix);
+
+      _dummy.position.set(zx + 0.12 * s, 0.52 * s + bobY * 0.4, zz);
+      _dummy.rotation.set(-legSwing, 0, 0);
+      _dummy.updateMatrix();
+      this.legsR.setMatrixAt(i, _dummy.matrix);
+
+      // Ground Contact Shadow
+      _dummy.position.set(zx, 0.03, zz);
+      _dummy.rotation.set(0, 0, 0);
+      _dummy.scale.set(s * 1.05, 1, s * 1.05);
+      _dummy.updateMatrix();
+      this.shadows.setMatrixAt(i, _dummy.matrix);
     }
 
-    this._flagDirty();
-    if (colorChanged) {
-      if (this.heads.instanceColor) this.heads.instanceColor.needsUpdate = true;
-      if (this.torsos.instanceColor) this.torsos.instanceColor.needsUpdate = true;
-    }
+    this._flagMatrixDirty();
+    if (colorChanged) this._flagColorDirty();
   }
 }
 
 // ============================================================================
-// 7. LEVEL BOSS MANAGER (with dodgeable telegraphed Ground Slams!)
+// 7. 5-ARCHETYPE ZOMBIE BOSS MANAGER (Unique Visuals & Unique Attack Telegraphs!)
 // ============================================================================
 export class BossManager {
   constructor(scene) {
     this.scene = scene;
     this.active = false;
     this.boss = null;
+    this.archetype = 'juggernaut';
     this.name = '';
     this.hp = 0;
     this.maxHp = 1;
@@ -1131,42 +1344,80 @@ export class BossManager {
     this.elapsed = 0;
     this.slamsEnabled = true;
 
-    // Ground-slam telegraph ring (dodge left/right!)
-    this.slamState = 'idle'; // 'idle' | 'telegraph' | 'impact'
-    this.slamTimer = 3.2;
-    this.slamX = 0;
-    this.slamRadius = 2.65;
-    const ringGeo = new THREE.RingGeometry(0.3, this.slamRadius, 28);
-    ringGeo.rotateX(-Math.PI / 2);
-    this.slamRingMat = new THREE.MeshBasicMaterial({
-      color: 0xff2a55,
-      transparent: true,
-      opacity: 0.45,
-      side: THREE.DoubleSide,
-    });
-    this.slamRing = new THREE.Mesh(ringGeo, this.slamRingMat);
-    this.slamRing.position.set(0, 0.08, 0);
-    this.slamRing.visible = false;
-    scene.add(this.slamRing);
+    // Multi-zone danger telegraph pool (up to 3 simultaneous circular or lane hazards!)
+    this.hazards = [];
+    this.attackState = 'idle';
+    this.attackTimer = 2.6;
+    this.attackCycle = 0;
+    this.minionTimer = 4.2;
 
-    const innerGeo = new THREE.CircleGeometry(this.slamRadius, 28);
-    innerGeo.rotateX(-Math.PI / 2);
-    this.slamFillMat = new THREE.MeshBasicMaterial({
-      color: 0xff2a55,
-      transparent: true,
-      opacity: 0.22,
-    });
-    this.slamFill = new THREE.Mesh(innerGeo, this.slamFillMat);
-    this.slamFill.position.set(0, 0.06, 0);
-    this.slamFill.visible = false;
-    scene.add(this.slamFill);
+    this.circleRingGeo = new THREE.RingGeometry(0.25, 2.55, 28);
+    this.circleRingGeo.rotateX(-Math.PI / 2);
+    this.circleFillGeo = new THREE.CircleGeometry(2.55, 28);
+    this.circleFillGeo.rotateX(-Math.PI / 2);
+    this.laneGeo = new THREE.PlaneGeometry(5.2, 7.0);
+    this.laneGeo.rotateX(-Math.PI / 2);
 
-    this.minionTimer = 4.5;
+    this.hazardGroup = new THREE.Group();
+    scene.add(this.hazardGroup);
+  }
+
+  _clearHazards() {
+    while (this.hazardGroup.children.length > 0) {
+      this.hazardGroup.remove(this.hazardGroup.children[0]);
+    }
+    this.hazards.length = 0;
+  }
+
+  _spawnCircleHazard(x, radius, colorHex, duration) {
+    const ringMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+    const fillMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.25 });
+    const ring = new THREE.Mesh(this.circleRingGeo, ringMat);
+    const fill = new THREE.Mesh(this.circleFillGeo, fillMat);
+    const s = radius / 2.55;
+    ring.scale.set(s, 1, s);
+    fill.scale.set(s * 0.15, 1, s * 0.15);
+    ring.position.set(x, 0.09, GAME_CONSTANTS.PLAYER_Z);
+    fill.position.set(x, 0.07, GAME_CONSTANTS.PLAYER_Z);
+    this.hazardGroup.add(ring, fill);
+    this.hazards.push({
+      shape: 'circle',
+      x,
+      radius,
+      colorHex,
+      ring,
+      fill,
+      ringMat,
+      fillMat,
+      timer: duration,
+      maxTimer: duration,
+      baseScale: s,
+    });
+  }
+
+  _spawnLaneHazard(side, colorHex, duration) {
+    // Sweeping Cleaver / Barrage covers half the bridge (side = -1 left or +1 right)
+    const x = side * 2.7;
+    const fillMat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(this.laneGeo, fillMat);
+    mesh.position.set(x, 0.08, GAME_CONSTANTS.PLAYER_Z);
+    this.hazardGroup.add(mesh);
+    this.hazards.push({
+      shape: 'lane',
+      x,
+      halfWidth: 2.6,
+      colorHex,
+      fill: mesh,
+      fillMat,
+      timer: duration,
+      maxTimer: duration,
+    });
   }
 
   spawn(bossConfig) {
     this.clear();
     this.boss = createBossMesh(bossConfig);
+    this.archetype = bossConfig.archetype || 'juggernaut';
     this.name = bossConfig.name || 'MEGA BOSS';
     this.maxHp = Math.round(bossConfig.hp);
     this.hp = this.maxHp;
@@ -1174,9 +1425,10 @@ export class BossManager {
     this.z = -72;
     this.targetZ = -17.5;
     this.slamsEnabled = bossConfig.slams !== false;
-    this.slamState = 'idle';
-    this.slamTimer = 2.8;
-    this.minionTimer = 4.2;
+    this.attackState = 'idle';
+    this.attackTimer = 2.4;
+    this.attackCycle = 0;
+    this.minionTimer = 4.0;
     this.elapsed = 0;
     this.hitFlash = 0;
     this.active = true;
@@ -1201,80 +1453,120 @@ export class BossManager {
       this.scene.remove(this.boss.root);
       this.boss = null;
     }
+    this._clearHazards();
     this.active = false;
-    this.slamRing.visible = false;
-    this.slamFill.visible = false;
   }
 
-  // Returns { slamImpactX, spawnMinions } events
   update(dt, squadX) {
-    const events = { slamImpact: false, slamX: 0, spawnMinions: false, breached: false };
+    const events = { impacts: [], spawnMinions: false, minionArchetype: 'walker', breached: false };
     if (!this.active || !this.boss) return events;
 
     this.elapsed += dt;
 
-    // March in to combat distance, then slowly pressure forward
     if (this.z < this.targetZ) {
-      this.z = Math.min(this.targetZ, this.z + 17 * dt);
+      this.z = Math.min(this.targetZ, this.z + 17.5 * dt);
     } else {
-      // Slow creeping pressure so player must burn boss down!
-      this.z += 0.95 * dt;
-      if (this.z >= -1.8) {
-        events.breached = true;
-      }
+      this.z += 0.92 * dt;
+      if (this.z >= -1.8) events.breached = true;
     }
 
-    // Track player laterally smoothly
-    this.x += (squadX * 0.65 - this.x) * Math.min(1, dt * 1.4);
-    this.x = Math.max(-3.3, Math.min(3.3, this.x));
+    this.x += (squadX * 0.62 - this.x) * Math.min(1, dt * 1.45);
+    this.x = Math.max(-3.2, Math.min(3.2, this.x));
 
-    // Stomp animation
+    // Articulated boss stomp + archetype idle flair
     const walk = Math.sin(this.elapsed * 5.2);
-    this.boss.root.position.set(this.x, Math.abs(walk) * 0.25, this.z);
-    this.boss.legL.rotation.x = walk * 0.35;
-    this.boss.legR.rotation.x = -walk * 0.35;
-    this.boss.armL.rotation.x = this.slamState === 'telegraph' ? -2.2 : -0.35 + walk * 0.25;
-    this.boss.armR.rotation.x = this.slamState === 'telegraph' ? -2.2 : -0.35 - walk * 0.25;
+    const windingUp = this.hazards.length > 0;
+    this.boss.root.position.set(this.x, Math.abs(walk) * 0.26, this.z);
+    this.boss.legL.rotation.x = walk * 0.45;
+    this.boss.legR.rotation.x = -walk * 0.45;
+    this.boss.armL.rotation.x = windingUp ? -2.05 : -0.35 + walk * 0.28;
+    this.boss.armR.rotation.x = windingUp ? -2.15 : -0.35 - walk * 0.28;
 
-    // Hit flash
+    // Pulse glowing acid sacs / cryo heart / omega reactor core
+    for (const part of this.boss.extraAnimated) {
+      const pulse = 1 + Math.sin(this.elapsed * 7) * 0.14;
+      part.scale.setScalar(pulse);
+      part.rotation.y += dt * 1.8;
+    }
+
     if (this.hitFlash > 0) {
       this.hitFlash = Math.max(0, this.hitFlash - dt);
       this.boss.skinMat.emissive.setHex(0xffffff);
-      this.boss.skinMat.emissiveIntensity = this.hitFlash > 0 ? 0.7 : 0;
+      this.boss.skinMat.emissiveIntensity = this.hitFlash > 0 ? 0.72 : 0;
     } else {
       this.boss.skinMat.emissiveIntensity = 0;
     }
 
-    // Telegraphed dodgeable Ground Slam attack once engaged
+    // Update active telegraphed hazard zones
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.timer -= dt;
+      const prog = 1 - Math.max(0, h.timer / h.maxTimer);
+      if (h.shape === 'circle') {
+        const s = h.baseScale * (0.18 + prog * 0.82);
+        h.fill.scale.set(s, 1, s);
+        h.ringMat.opacity = 0.5 + Math.sin(this.elapsed * 24) * 0.35;
+      } else {
+        h.fillMat.opacity = 0.18 + prog * 0.48 + Math.sin(this.elapsed * 24) * 0.12;
+      }
+      if (h.timer <= 0) {
+        events.impacts.push({
+          shape: h.shape,
+          x: h.x,
+          radius: h.radius || h.halfWidth,
+          colorHex: h.colorHex,
+        });
+        if (h.ring) this.hazardGroup.remove(h.ring);
+        if (h.fill) this.hazardGroup.remove(h.fill);
+        this.hazards.splice(i, 1);
+      }
+    }
+
+    // Archetype-specific attack launcher
     if (this.slamsEnabled && this.z >= this.targetZ - 2) {
-      this.slamTimer -= dt;
-      if (this.slamState === 'idle' && this.slamTimer <= 0) {
-        this.slamState = 'telegraph';
-        this.slamTimer = 1.35;
-        this.slamX = Math.max(-3.6, Math.min(3.6, squadX));
-        this.slamRing.position.set(this.slamX, 0.08, GAME_CONSTANTS.PLAYER_Z);
-        this.slamFill.position.set(this.slamX, 0.06, GAME_CONSTANTS.PLAYER_Z);
-        this.slamRing.visible = true;
-        this.slamFill.visible = true;
-      } else if (this.slamState === 'telegraph') {
-        const progress = 1 - Math.max(0, this.slamTimer / 1.35);
-        this.slamFill.scale.setScalar(0.15 + progress * 0.85);
-        this.slamRingMat.opacity = 0.45 + Math.sin(this.elapsed * 22) * 0.3;
-        if (this.slamTimer <= 0) {
-          this.slamState = 'idle';
-          this.slamTimer = 3.4;
-          this.slamRing.visible = false;
-          this.slamFill.visible = false;
-          events.slamImpact = true;
-          events.slamX = this.slamX;
+      this.attackTimer -= dt;
+      if (this.attackTimer <= 0 && this.hazards.length === 0) {
+        this.attackCycle++;
+        const clampedX = Math.max(-3.6, Math.min(3.6, squadX));
+
+        if (this.archetype === 'juggernaut') {
+          this._spawnCircleHazard(clampedX, 2.75, 0xff2a55, 1.35);
+          this.attackTimer = 3.2;
+        } else if (this.archetype === 'spitter') {
+          // Dual toxic acid globs! Leave a safe dodging gap
+          const sideA = clampedX;
+          const sideB = clampedX > 0 ? -3.1 : 3.1;
+          this._spawnCircleHazard(sideA, 2.15, 0x84cc16, 1.35);
+          this._spawnCircleHazard(sideB, 2.15, 0x84cc16, 1.45);
+          this.attackTimer = 3.3;
+        } else if (this.archetype === 'butcher') {
+          // Sweeping Cleaver covers half the bridge — slide across center to dodge!
+          const side = squadX >= 0 ? 1 : -1;
+          this._spawnLaneHazard(side, 0xf97316, 1.4);
+          this.attackTimer = 3.4;
+        } else if (this.archetype === 'cryo') {
+          // Triple Frost-Spike Cascade across lanes!
+          this._spawnCircleHazard(-3.1, 1.95, 0x38e8ff, 1.25);
+          this._spawnCircleHazard(0, 1.95, 0x38e8ff, 1.55);
+          this._spawnCircleHazard(3.1, 1.95, 0x38e8ff, 1.85);
+          this.attackTimer = 3.7;
+        } else {
+          // Omega Bio-Mech Tyrant alternates Twin Plasma Barrage & Half-Lane Sweep
+          if (this.attackCycle % 2 === 1) {
+            this._spawnCircleHazard(clampedX, 2.4, 0xff1e42, 1.25);
+            this._spawnCircleHazard(-clampedX * 0.7, 2.1, 0xff1e42, 1.45);
+          } else {
+            this._spawnLaneHazard(squadX >= 0 ? 1 : -1, 0xff1e42, 1.35);
+          }
+          this.attackTimer = 3.0;
         }
       }
 
-      // Periodically summon flank zombies
       this.minionTimer -= dt;
       if (this.minionTimer <= 0) {
-        this.minionTimer = 4.8;
+        this.minionTimer = this.archetype === 'omega' ? 3.8 : 4.6;
         events.spawnMinions = true;
+        events.minionArchetype = this.archetype === 'cryo' ? 'runner' : this.archetype === 'omega' ? 'brute' : 'walker';
       }
     }
 

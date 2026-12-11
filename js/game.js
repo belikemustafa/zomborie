@@ -1,4 +1,6 @@
 // Main 60 FPS WebGL Game Engine, Combat Resolver & Wave Director for ZOMBORIE
+// - Campaign Mode: Uncapped troops + 15 stages across 5 maps + 5 distinct zombie bosses
+// - Endless Mode: Strict 60-troop cap + brutal minute-by-minute escalation
 
 import * as THREE from '../vendor/three.module.min.js';
 import { GAME_CONSTANTS, LEVELS, MAPS, WEAPONS } from './config.js';
@@ -16,6 +18,14 @@ import {
 
 const _projVec = new THREE.Vector3();
 
+const ENDLESS_BOSS_ROTATION = [
+  { archetype: 'juggernaut', name: 'RIOT JUGGERNAUT', color: 0x4d7c0f },
+  { archetype: 'spitter',    name: 'VENOM MATRIARCH', color: 0x0e7490 },
+  { archetype: 'butcher',    name: 'IRON BUTCHER',    color: 0x9a3412 },
+  { archetype: 'cryo',       name: 'CRYO BEHEMOTH',   color: 0x0284c7 },
+  { archetype: 'omega',      name: 'OMEGA TYRANT',    color: 0x9f1239 },
+];
+
 export class ZomborieGame {
   constructor({ canvas, popupLayer, save, sound, onHudUpdate, onEvent }) {
     this.canvas = canvas;
@@ -25,17 +35,17 @@ export class ZomborieGame {
     this.onHudUpdate = onHudUpdate;
     this.onEvent = onEvent;
 
-    this.state = 'MENU'; // 'MENU' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'DEFEAT' | 'ENDLESS_OVER'
-    this.mode = 'campaign'; // 'campaign' | 'endless'
+    this.state = 'MENU';
+    this.mode = 'campaign';
     this.currentLevel = LEVELS[0];
 
-    // Run stats
     this.runTime = 0;
     this.kills = 0;
     this.runCoins = 0;
     this.score = 0;
     this.wave = 1;
     this.waveTimer = 0;
+    this.lastMinuteAnnounced = 0;
     this.encounterTimer = 0;
     this.encounterIndex = 0;
     this.bossSpawned = false;
@@ -43,37 +53,29 @@ export class ZomborieGame {
     this.endlessDynamicMaps = true;
     this.endlessMapIndex = 0;
 
-    // Juice / camera FX
     this.shakeTime = 0;
     this.shakeStrength = 0;
-    this.baseCamPos = new THREE.Vector3(0, 14.8, 12.6);
-    this.baseCamLook = new THREE.Vector3(0, 1.0, -14.5);
+    this.baseCamPos = new THREE.Vector3(0, 15.8, 16.0);
+    this.baseCamLook = new THREE.Vector3(0, 0.8, -11.5);
 
-    // Input state
     this.dragging = false;
     this.lastPointerX = 0;
     this.hasMovedOnce = false;
     this.keys = { left: false, right: false };
 
-    // FPS adaptive monitor
     this.fpsAccum = 0;
     this.fpsFrames = 0;
     this.currentFps = 60;
     this.lowFpsStreak = 0;
 
-    // Pooled floating 3D->2D text popups (zero DOM churn during 60fps gameplay)
     this.popups = [];
     this._initPopupPool();
-
-    // Initialize Three.js WebGL2 renderer
     this._initThree();
     this._bindInputs();
 
-    // Start menu demo scene
     this.previewMap(LEVELS[(this.save.data.selectedLevel || 1) - 1]?.mapIndex || 0);
-    this.squad.reset(16, GAME_CONSTANTS.CAMPAIGN_TROOP_CAP, 1, 1);
+    this.squad.reset(18, Infinity, 1, 1);
 
-    // Kick off RAF loop
     this.lastTime = performance.now();
     this._raf = requestAnimationFrame((t) => this._loop(t));
   }
@@ -127,7 +129,6 @@ export class ZomborieGame {
     this.viewH = h;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
-    // Keep road framing crisp across ultra-tall phones and wider tablets
     this.camera.fov = this.camera.aspect < 0.52 ? 49 : this.camera.aspect > 0.72 ? 41 : 45;
     this.camera.updateProjectionMatrix();
   }
@@ -138,15 +139,7 @@ export class ZomborieGame {
       el.className = 'float-popup';
       el.style.display = 'none';
       this.popupLayer.appendChild(el);
-      this.popups.push({
-        el,
-        active: false,
-        x: 0,
-        y: 0,
-        z: 0,
-        life: 0,
-        maxLife: 0.9,
-      });
+      this.popups.push({ el, active: false, x: 0, y: 0, z: 0, life: 0, maxLife: 0.9 });
     }
   }
 
@@ -208,7 +201,6 @@ export class ZomborieGame {
       if (!this.dragging || this.state !== 'PLAYING') return;
       const dx = clientX - this.lastPointerX;
       this.lastPointerX = clientX;
-      // 1:1 snappy mobile lateral drag across the bridge width
       const sensitivity = (GAME_CONSTANTS.ROAD_WIDTH * 1.18) / Math.max(260, this.viewW);
       this.squad.setTargetX(this.squad.targetX + dx * sensitivity);
     };
@@ -276,20 +268,25 @@ export class ZomborieGame {
     this.wave = 1;
     this.bossSpawned = false;
     this.encounterIndex = 0;
-    this.encounterTimer = 0.65;
+    this.encounterTimer = 0.55;
     this.scrollSpeed = lvl.scrollSpeed;
     this.hasMovedOnce = false;
     this.dragging = false;
 
     this._clearWorldEntities();
     this.world.setMap(lvl.mapIndex);
+    // Campaign Mode has NO troop cap (Infinity)!
     this.squad.reset(
       this.save.getStartingTroops(),
-      GAME_CONSTANTS.CAMPAIGN_TROOP_CAP,
+      Infinity,
       this.save.getDamageMultiplier(),
       this.save.getFireRateMultiplier()
     );
     this.sound.unlock();
+    // Spawn opening wave immediately in sight so combat starts on frame 1!
+    this._spawnEncounter(false, -52);
+    this.encounterIndex = 1;
+    this.encounterTimer = 2.6;
     this.onEvent('RUN_STARTED', { mode: 'campaign', level: lvl, map: MAPS[lvl.mapIndex] });
     this._emitHud(true);
   }
@@ -304,9 +301,10 @@ export class ZomborieGame {
     this.score = 0;
     this.wave = 1;
     this.waveTimer = 0;
+    this.lastMinuteAnnounced = 0;
     this.bossSpawned = false;
     this.encounterIndex = 0;
-    this.encounterTimer = 0.65;
+    this.encounterTimer = 0.55;
     this.scrollSpeed = 15.8;
     this.hasMovedOnce = false;
     this.dragging = false;
@@ -316,7 +314,7 @@ export class ZomborieGame {
 
     this._clearWorldEntities();
     this.world.setMap(this.endlessMapIndex);
-    // Strict Endless Mode Troop Cap (60) so troops never over-exceed!
+    // Endless Mode enforces strict 60-troop cap
     this.squad.reset(
       this.save.getStartingTroops(),
       GAME_CONSTANTS.ENDLESS_TROOP_CAP,
@@ -324,6 +322,9 @@ export class ZomborieGame {
       this.save.getFireRateMultiplier()
     );
     this.sound.unlock();
+    this._spawnEncounter(true, -52);
+    this.encounterIndex = 1;
+    this.encounterTimer = 2.5;
     this.onEvent('RUN_STARTED', {
       mode: 'endless',
       map: MAPS[this.endlessMapIndex],
@@ -337,7 +338,7 @@ export class ZomborieGame {
     this._clearWorldEntities();
     const lvl = LEVELS[(this.save.data.selectedLevel || 1) - 1] || LEVELS[0];
     this.world.setMap(lvl.mapIndex);
-    this.squad.reset(16, GAME_CONSTANTS.CAMPAIGN_TROOP_CAP, 1, 1);
+    this.squad.reset(18, Infinity, 1, 1);
   }
 
   pause() {
@@ -366,7 +367,7 @@ export class ZomborieGame {
   }
 
   // ============================================================================
-  // WAVE DIRECTOR (Curated Campaign + Cap-Aware Endless Mode)
+  // WAVE DIRECTOR: Escalates hard minute-by-minute in Endless Mode!
   // ============================================================================
   _updateDirector(dt) {
     if (this.mode === 'campaign') {
@@ -376,7 +377,7 @@ export class ZomborieGame {
         if (this.encounterTimer <= 0 && this.runTime < this.currentLevel.duration - 3.5) {
           this._spawnEncounter(false);
           this.encounterIndex++;
-          this.encounterTimer = Math.max(2.75, 3.85 - this.currentLevel.id * 0.05);
+          this.encounterTimer = Math.max(2.65, 3.75 - this.currentLevel.id * 0.05);
         }
 
         if (this.runTime >= this.currentLevel.duration) {
@@ -388,193 +389,232 @@ export class ZomborieGame {
         }
       }
     } else {
-      // ENDLESS MODE
+      // ENDLESS MODE — Relentless Minute-by-Minute Escalation!
       this.runTime += dt;
-      this.score += dt * (15 + this.wave * 6);
+      const minutes = this.runTime / 60;
+      const wholeMinute = Math.floor(minutes);
+
+      // Announce Threat Level escalation every single minute
+      if (wholeMinute > this.lastMinuteAnnounced) {
+        this.lastMinuteAnnounced = wholeMinute;
+        this.sound.playBossWarning();
+        this.onEvent('THREAT_UP', { minute: wholeMinute });
+      }
+
+      this.score += dt * (18 + this.wave * 8 + wholeMinute * 20);
+      this.scrollSpeed = Math.min(23.0, 15.8 + minutes * 1.45 + this.wave * 0.18);
 
       if (!this.boss.active) {
         this.waveTimer += dt;
         this.encounterTimer -= dt;
 
-        // Every 24s advance wave; every 3rd wave summon an Endless Boss!
+        // Every 22s advance wave; every 3rd wave summon a DIFFERENT Boss archetype!
         if (this.waveTimer >= 22) {
           this.waveTimer = 0;
           this.wave++;
-          this.scrollSpeed = Math.min(21.5, 15.8 + this.wave * 0.32);
 
           if (this.wave % 3 === 0) {
-            const bossPalette = [0x991b1b, 0x0891b2, 0xd97706, 0x1d4ed8, 0x7c3aed];
-            const bossNames = ['APEX JUGGERNAUT', 'CYBER TITAN', 'DREAD COLOSSUS', 'CRYO OVERLORD', 'OMEGA REAPER'];
-            const idx = Math.floor(this.wave / 3 - 1) % bossNames.length;
-            const bossHp = Math.round(620 * Math.pow(1.42, this.wave / 2.2));
+            const bossIdx = Math.floor(this.wave / 3 - 1) % ENDLESS_BOSS_ROTATION.length;
+            const tier = Math.floor((this.wave / 3 - 1) / ENDLESS_BOSS_ROTATION.length) + 1;
+            const template = ENDLESS_BOSS_ROTATION[bossIdx];
+            // Boss HP scales aggressively with both wave & elapsed minutes
+            const bossHp = Math.round(700 * Math.pow(1.68, minutes) * (1 + this.wave * 0.25));
             this.boss.spawn({
-              name: `${bossNames[idx]} MK-${Math.floor(this.wave / 3)}`,
+              archetype: template.archetype,
+              name: tier > 1 ? `${template.name} MK-${tier}` : template.name,
               hp: bossHp,
-              color: bossPalette[idx],
-              scale: Math.min(1.75, 1.2 + this.wave * 0.03),
+              color: template.color,
+              scale: Math.min(1.75, 1.2 + minutes * 0.09),
               slams: true,
             });
             this.sound.playBossWarning();
             this.addShake(0.45, 0.35);
             this.onEvent('BOSS_WARNING', { name: this.boss.name });
           } else {
-            this.onEvent('WAVE_BANNER', { wave: this.wave });
+            this.onEvent('WAVE_BANNER', { wave: this.wave, minute: wholeMinute });
           }
         }
 
         if (this.encounterTimer <= 0 && !this.boss.active) {
           this._spawnEncounter(true);
           this.encounterIndex++;
-          this.encounterTimer = Math.max(2.35, 3.65 - this.wave * 0.07);
+          // Encounters tighten rapidly by the minute so zombie waves crash relentlessly!
+          this.encounterTimer = Math.max(1.38, 3.45 - minutes * 0.58 - this.wave * 0.04);
         }
       }
     }
   }
 
-  _spawnEncounter(isEndless) {
-    const z = GAME_CONSTANTS.SPAWN_Z;
+  _spawnEncounter(isEndless, customZ = null) {
+    const z = customZ !== null ? customZ : GAME_CONSTANTS.SPAWN_Z;
+    const minutes = this.runTime / 60;
+
+    // Minute-by-minute exponential escalation in Endless Mode!
+    // Min 0-1: buildable & exciting
+    // Min 1-2: tougher packs & faster runners start chewing front troops
+    // Min 2-3+: heavy Brute waves + dense swarms actively drain squad troops!
     const hpScale = isEndless
-      ? 1.0 + (this.wave - 1) * 0.48 + this.runTime * 0.012
+      ? Math.pow(1.88, minutes) * (1 + (this.wave - 1) * 0.34)
       : this.currentLevel.zombieHpScale;
+
+    const speedScale = isEndless
+      ? Math.min(2.15, 1.0 + minutes * 0.24)
+      : 1.0 + (this.currentLevel.id - 1) * 0.025;
+
+    const dmgBonus = isEndless ? Math.floor(minutes * 0.85) : 0;
+
     const barrelScale = isEndless
-      ? 1.0 + (this.wave - 1) * 0.55 + this.runTime * 0.014
+      ? Math.pow(1.75, minutes) * (1 + (this.wave - 1) * 0.36)
       : this.currentLevel.barrelHpScale;
+
     const hordeScale = isEndless
-      ? Math.min(2.6, 1.0 + (this.wave - 1) * 0.14)
+      ? Math.min(3.8, 1.05 + minutes * 0.65 + (this.wave - 1) * 0.1)
       : this.currentLevel.hordeSize;
 
-    const squadPowerEstimate = Math.max(8, this.squad.count * this.squad.getTotalPowerMult() * (1 + this.squad.weaponId * 0.55));
-    const nearCap = this.squad.count >= this.squad.cap * 0.8;
+    // Zombie mix gets deadlier every minute in Endless
+    const zombieMix = isEndless
+      ? {
+          walker: Math.max(0.28, 0.68 - minutes * 0.14),
+          runner: Math.min(0.38, 0.18 + minutes * 0.07),
+          brute: Math.min(0.28, 0.08 + minutes * 0.06),
+          exploder: 0.06,
+        }
+      : { walker: 0.68, runner: 0.18, brute: 0.09, exploder: 0.05 };
+
+    // Getting skills (weapons, multipliers, fire rate, heroes) is deliberately earned — requires focused fire!
+    const squadDpsEst = Math.max(
+      10,
+      this.squad.count * this.squad.getTotalPowerMult() * WEAPONS[this.squad.weaponId].damage * (1 + this.squad.weaponId * 0.35)
+    );
+    const skillBarrelFactor = Math.max(barrelScale * 24, squadDpsEst * 0.58);
+    const skillGateStepHp = Math.max(4.5, squadDpsEst * 0.25);
+
+    const nearCap = Number.isFinite(this.squad.cap) && this.squad.count >= this.squad.cap * 0.82;
     const pattern = this.encounterIndex === 0 ? 0 : (this.encounterIndex + Math.floor(Math.random() * 2)) % 6;
 
-    // Pattern 0: Classic Opening / Dual Gate Choice + Zombie Pack behind
+    // Pattern 0: Dual Gate Choice + Zombie Pack
     if (pattern === 0) {
       const pairId = this.gates.nextPairId();
       const leftGood = Math.random() > 0.5;
-      const stepHp = Math.max(3, squadPowerEstimate * 0.14);
 
       if (nearCap && isEndless) {
-        // Cap-aware Endless gates: Power & Fire Rate boosts instead of wasted troop bloat!
-        this.gates.spawnGate({ x: -2.65, z, type: 'power', value: 18, hpPerStep: stepHp, pairId });
-        this.gates.spawnGate({ x: 2.65, z, type: 'rate', value: 15, hpPerStep: stepHp, pairId });
+        // Harder-to-earn skill gates: start modest and scale up with focused gunfire
+        this.gates.spawnGate({ x: -2.65, z, type: 'power', value: 10, hpPerStep: skillGateStepHp * 1.15, pairId });
+        this.gates.spawnGate({ x: 2.65, z, type: 'rate', value: 8, hpPerStep: skillGateStepHp * 1.15, pairId });
       } else {
-        const goodVal = 6 + Math.floor(Math.random() * 7);
-        const badVal = -(10 + Math.floor(Math.random() * 14));
+        const goodVal = 5 + Math.floor(Math.random() * 6);
+        const badVal = -(14 + Math.floor(Math.random() * 18));
         this.gates.spawnGate({
           x: -2.65, z, type: 'add',
           value: leftGood ? goodVal : badVal,
-          hpPerStep: stepHp, pairId,
+          hpPerStep: skillGateStepHp * 0.85, pairId,
         });
         this.gates.spawnGate({
           x: 2.65, z, type: 'add',
           value: leftGood ? badVal : goodVal,
-          hpPerStep: stepHp, pairId,
+          hpPerStep: skillGateStepHp * 0.85, pairId,
         });
       }
 
-      // Small zombie vanguard ahead of or behind gates
-      this.zombies.spawnPack(0, z - 12, Math.round(7 * hordeScale), hpScale);
+      this.zombies.spawnPack(0, z - 12, Math.round(9 * hordeScale), hpScale, zombieMix, speedScale, dmgBonus);
       return;
     }
 
-    // Pattern 1: Iconic Last War Trio Row (Red Gate + Troop Barrel + Weapon Barrel + Horde behind!)
+    // Pattern 1: Iconic Last War Trio Row (Red Gate + Troop Barrel + Tough Weapon Barrel + Horde!)
     if (pattern === 1) {
-      const redVal = -(18 + Math.floor(Math.random() * 22));
-      const stepHp = Math.max(3, squadPowerEstimate * 0.12);
+      const redVal = -(22 + Math.floor(Math.random() * 22));
       const flip = Math.random() > 0.5 ? 1 : -1;
 
       this.gates.spawnGate({
         x: -3.25 * flip, z, width: 3.45,
-        type: 'add', value: redVal, hpPerStep: stepHp, pairId: 0,
+        type: 'add', value: redVal, hpPerStep: skillGateStepHp * 0.85, pairId: 0,
       });
 
-      const troopBarrelHp = Math.max(10, Math.round((14 + Math.random() * 12) * barrelScale));
+      const troopBarrelHp = Math.max(14, Math.round((16 + Math.random() * 12) * barrelScale));
       this.barrels.spawnBarrel({
         x: 0.15 * flip, z, hp: troopBarrelHp,
         rewardType: 'troops', rewardValue: 4 + Math.floor(Math.random() * 5),
       });
 
+      // Weapon upgrade barrel requires sustained focus fire to break (tough, not impossible!)
       const targetWeapon = Math.min(WEAPONS.length - 1, this.squad.weaponId + 1);
-      const weaponBarrelHp = Math.max(24, Math.round((34 + targetWeapon * 16) * barrelScale));
+      const weaponBarrelHp = Math.max(38, Math.round(skillBarrelFactor * (1.18 + targetWeapon * 0.25)));
       this.barrels.spawnBarrel({
         x: 3.35 * flip, z, hp: weaponBarrelHp,
-        rewardType: 'weapon', rewardValue: targetWeapon,
+        rewardType: 'weapon', rewardValue: targetWeapon, speedMult: 0.92,
       });
 
-      this.zombies.spawnPack(0, z - 10, Math.round(10 * hordeScale), hpScale);
+      this.zombies.spawnPack(0, z - 10, Math.round(12 * hordeScale), hpScale, zombieMix, speedScale, dmgBonus);
       return;
     }
 
-    // Pattern 2: Explosive Barrel Ambush in front of big Zombie Wave!
+    // Pattern 2: Explosive Barrel Ambush in front of dense Zombie Wave
     if (pattern === 2) {
       const boomX = (Math.random() - 0.5) * 4.2;
       this.barrels.spawnBarrel({
-        x: boomX, z: z + 4, hp: Math.max(6, Math.round(8 * barrelScale)),
+        x: boomX, z: z + 4, hp: Math.max(8, Math.round(10 * barrelScale)),
         rewardType: 'explosive', rewardValue: 1,
       });
-      this.zombies.spawnPack(boomX * 0.6, z - 4, Math.round(15 * hordeScale), hpScale, {
-        walker: 0.6, runner: 0.25, brute: 0.08, exploder: 0.07,
-      });
-      // Bonus side troop barrel
+      this.zombies.spawnPack(boomX * 0.5, z - 4, Math.round(17 * hordeScale), hpScale, zombieMix, speedScale, dmgBonus);
       const sideX = boomX > 0 ? -3.3 : 3.3;
       this.barrels.spawnBarrel({
-        x: sideX, z: z - 2, hp: Math.max(12, Math.round(18 * barrelScale)),
+        x: sideX, z: z - 2, hp: Math.max(16, Math.round(22 * barrelScale)),
         rewardType: 'troops', rewardValue: 5,
       });
       return;
     }
 
-    // Pattern 3: Multiplier / Power Upgrade Gate vs Weapon Barrel
+    // Pattern 3: Tough Skill Gate Duel (÷2 that can be shot into ×2 vs Fire Rate / Power)
     if (pattern === 3) {
       const pairId = this.gates.nextPairId();
       const left = Math.random() > 0.5 ? -1 : 1;
-      const stepHp = Math.max(4, squadPowerEstimate * 0.22);
 
       if (nearCap && isEndless) {
-        this.gates.spawnGate({ x: -2.65 * left, z, type: 'power', value: 25, hpPerStep: stepHp, pairId });
+        this.gates.spawnGate({ x: -2.65 * left, z, type: 'power', value: 14, hpPerStep: skillGateStepHp * 1.2, pairId });
       } else {
-        this.gates.spawnGate({ x: -2.65 * left, z, type: 'mul', value: 2, hpPerStep: stepHp * 1.4, pairId });
+        // Starts as ÷2 half the time so earning ×2 requires committing fire to flip it blue!
+        const startMul = Math.random() > 0.45 ? 0 : 2;
+        this.gates.spawnGate({ x: -2.65 * left, z, type: 'mul', value: startMul, hpPerStep: skillGateStepHp * 1.85, pairId });
       }
-      this.gates.spawnGate({ x: 2.65 * left, z, type: 'rate', value: 20, hpPerStep: stepHp, pairId });
+      this.gates.spawnGate({ x: 2.65 * left, z, type: 'rate', value: 12, hpPerStep: skillGateStepHp * 1.25, pairId });
 
-      this.zombies.spawnPack(0, z - 11, Math.round(11 * hordeScale), hpScale);
+      this.zombies.spawnPack(0, z - 11, Math.round(13 * hordeScale), hpScale, zombieMix, speedScale, dmgBonus);
       return;
     }
 
-    // Pattern 4: Heavy Hero Mech Barrel + Brute Guard
+    // Pattern 4: Armored Mech Hero Barrel (High HP skill reward!) + Brute Escort
     if (pattern === 4) {
-      const hx = (Math.random() > 0.5 ? 2.6 : -2.6);
-      const heroHp = Math.max(32, Math.round(46 * barrelScale));
+      const hx = Math.random() > 0.5 ? 2.6 : -2.6;
+      const heroHp = Math.max(48, Math.round(skillBarrelFactor * 1.48));
       this.barrels.spawnBarrel({
         x: hx, z, hp: heroHp,
-        rewardType: 'hero', rewardValue: 1, speedMult: 0.85,
+        rewardType: 'hero', rewardValue: 1, speedMult: 0.82,
       });
       this.barrels.spawnBarrel({
-        x: -hx, z, hp: Math.max(14, Math.round(18 * barrelScale)),
+        x: -hx, z, hp: Math.max(16, Math.round(22 * barrelScale)),
         rewardType: 'troops', rewardValue: 6,
       });
-      this.zombies.spawnPack(0, z - 8, Math.round(12 * hordeScale), hpScale, {
-        walker: 0.52, runner: 0.22, brute: 0.18, exploder: 0.08,
-      });
+      this.zombies.spawnPack(0, z - 8, Math.round(14 * hordeScale), hpScale, {
+        walker: 0.42, runner: 0.26, brute: 0.24, exploder: 0.08,
+      }, speedScale, dmgBonus);
       return;
     }
 
-    // Pattern 5: Double Lane Horde + Recovery Gate
-    this.zombies.spawnPack(-2.4, z + 2, Math.round(9 * hordeScale), hpScale);
-    this.zombies.spawnPack(2.4, z - 5, Math.round(9 * hordeScale), hpScale);
+    // Pattern 5: Relentless Double-Lane Swarm + Recovery Gate
+    this.zombies.spawnPack(-2.5, z + 2, Math.round(11 * hordeScale), hpScale, zombieMix, speedScale, dmgBonus);
+    this.zombies.spawnPack(2.5, z - 5, Math.round(11 * hordeScale), hpScale, zombieMix, speedScale, dmgBonus);
     const pairId = this.gates.nextPairId();
-    const stepHp = Math.max(3, squadPowerEstimate * 0.14);
     this.gates.spawnGate({
-      x: -2.65, z: z - 13,
+      x: -2.65, z: z - 14,
       type: nearCap ? 'power' : 'add',
-      value: nearCap ? 20 : 8,
-      hpPerStep: stepHp, pairId,
+      value: nearCap ? 14 : 7,
+      hpPerStep: skillGateStepHp, pairId,
     });
     this.gates.spawnGate({
-      x: 2.65, z: z - 13,
+      x: 2.65, z: z - 14,
       type: 'add',
-      value: -(14 + Math.floor(Math.random() * 14)),
-      hpPerStep: stepHp, pairId,
+      value: -(16 + Math.floor(Math.random() * 16)),
+      hpPerStep: skillGateStepHp * 0.9, pairId,
     });
   }
 
@@ -586,7 +626,6 @@ export class ZomborieGame {
     const zMgr = this.zombies;
     const coinMult = this.save.getCoinMultiplier();
 
-    // 1. Bullets vs Gates, Barrels, Zombies, Boss
     for (let i = 0; i < bPool.max; i++) {
       if (!bPool.active[i]) continue;
       const bx = bPool.px[i];
@@ -595,70 +634,59 @@ export class ZomborieGame {
       const aoe = bPool.aoe[i];
       let hit = false;
 
-      // 1a. Bullets vs Barrels
+      // Bullets vs Barrels
       for (let k = 0; k < this.barrels.barrels.length; k++) {
         const bar = this.barrels.barrels[k];
         if (bar.destroyed) continue;
-        if (Math.abs(bz - bar.z) < 1.25 && Math.abs(bx - bar.x) < bar.radius + 0.28) {
+        if (Math.abs(bz - bar.z) < 1.3 && Math.abs(bx - bar.x) < bar.radius + 0.3) {
           hit = true;
-          this.particles.burst(bx, 1.0, bz, 0xfbbf24, 2, 4, 0.55, 14);
+          this.particles.burst(bx, 1.0, bz, 0xfbbf24, 3, 4.5, 0.6, 14);
           const broken = this.barrels.hitBarrel(bar, dmg);
-          if (broken) {
-            this._onBarrelBroken(bar);
-          } else {
-            this.sound.playBarrelHit();
-          }
+          if (broken) this._onBarrelBroken(bar);
+          else this.sound.playBarrelHit();
           break;
         }
       }
       if (hit) { bPool.kill(i); continue; }
 
-      // 1b. Bullets vs Shootable Gates
+      // Bullets vs Gates
       for (let gIdx = 0; gIdx < this.gates.gates.length; gIdx++) {
         const gate = this.gates.gates[gIdx];
         if (gate.consumed) continue;
-        if (Math.abs(bz - gate.z) < 0.95 && Math.abs(bx - gate.x) < gate.width * 0.5) {
+        if (Math.abs(bz - gate.z) < 1.0 && Math.abs(bx - gate.x) < gate.width * 0.5) {
           hit = true;
           this.gates.hitGate(gate, dmg, this.sound, this.particles);
-          this.particles.burst(bx, 1.3, bz, gate.isGood ? 0x38bdf8 : 0xf87171, 2, 4.5, 0.5, 8);
+          this.particles.burst(bx, 1.3, bz, gate.isGood ? 0x00e5ff : 0xf87171, 2, 4.5, 0.55, 8);
           break;
         }
       }
       if (hit) { bPool.kill(i); continue; }
 
-      // 1c. Bullets vs Zombies
+      // Bullets vs Zombies
       for (let zIdx = 0; zIdx < zMgr.max; zIdx++) {
         if (!zMgr.active[zIdx]) continue;
-        const rad = 0.72 * zMgr.scale[zIdx];
-        if (Math.abs(bz - zMgr.pz[zIdx]) < rad + 0.45 && Math.abs(bx - zMgr.px[zIdx]) < rad + 0.25) {
+        const rad = 0.74 * zMgr.scale[zIdx];
+        if (Math.abs(bz - zMgr.pz[zIdx]) < rad + 0.5 && Math.abs(bx - zMgr.px[zIdx]) < rad + 0.28) {
           hit = true;
           const res = zMgr.damage(zIdx, dmg);
-          if (res) {
-            this._onZombieKilled(res, coinMult);
-          } else {
-            this.particles.burst(bx, 1.0, bz, 0x84cc16, 2, 4, 0.5, 12);
-          }
-          if (aoe > 0) {
-            this._triggerAoE(bx, bz, aoe, dmg * 0.7, coinMult);
-          }
+          if (res) this._onZombieKilled(res, coinMult);
+          else this.particles.burst(bx, 1.0, bz, 0x84cc16, 2, 4.5, 0.55, 12);
+          if (aoe > 0) this._triggerAoE(bx, bz, aoe, dmg * 0.72, coinMult);
           break;
         }
       }
       if (hit) { bPool.kill(i); continue; }
 
-      // 1d. Bullets vs Boss
-      if (this.boss.active && Math.abs(bz - this.boss.z) < 2.2 && Math.abs(bx - this.boss.x) < 2.5) {
+      // Bullets vs Boss
+      if (this.boss.active && Math.abs(bz - this.boss.z) < 2.25 && Math.abs(bx - this.boss.x) < 2.55) {
         hit = true;
-        this.particles.burst(bx, 1.8, bz, 0xfb7185, 3, 6, 0.65, 14);
-        const killed = this.boss.damage(dmg);
-        if (killed) {
-          this._onBossDefeated();
-        }
+        this.particles.burst(bx, 1.8, bz, 0xfb7185, 3, 6.5, 0.7, 14);
+        if (this.boss.damage(dmg)) this._onBossDefeated();
         bPool.kill(i);
       }
     }
 
-    // 2. Squad vs Gates (passing through a gate)
+    // Squad vs Gates
     for (const gate of this.gates.gates) {
       if (gate.consumed) continue;
       if (Math.abs(gate.z - GAME_CONSTANTS.PLAYER_Z) < 1.1) {
@@ -670,7 +698,7 @@ export class ZomborieGame {
       }
     }
 
-    // 3. Squad vs Unbroken Barrels
+    // Squad vs Unbroken Barrels
     const squadRad = this.squad.getCrowdRadius();
     for (const bar of this.barrels.barrels) {
       if (bar.destroyed) continue;
@@ -680,9 +708,9 @@ export class ZomborieGame {
         bar.destroyed = true;
         if (bar.isExplosive) {
           this._triggerExplosion(bar.x, bar.z, 6.2, 65);
-          this.squad.addTroops(-Math.min(4, Math.ceil(this.squad.count * 0.12)));
+          this.squad.addTroops(-Math.min(5, Math.ceil(this.squad.count * 0.14)));
         } else {
-          const loss = Math.min(5, Math.max(1, Math.ceil(bar.hp / 16)));
+          const loss = Math.min(6, Math.max(1, Math.ceil(bar.hp / 16)));
           this.squad.addTroops(-loss);
           this.spawnPopup(`-${loss}`, bar.x, 2.0, 0, 'bad');
           this.particles.burst(bar.x, 1.0, bar.z, 0xd97706, 14, 7, 1.0, 18);
@@ -693,24 +721,24 @@ export class ZomborieGame {
       }
     }
 
-    // 4. Squad vs Zombies
+    // Squad vs Zombies (zombies bite & actively chew through front-line troops!)
     for (let zIdx = 0; zIdx < zMgr.max; zIdx++) {
       if (!zMgr.active[zIdx]) continue;
       const dz = Math.abs(zMgr.pz[zIdx] - GAME_CONSTANTS.PLAYER_Z);
       const dx = Math.abs(zMgr.px[zIdx] - this.squad.x);
-      if (dz < squadRad * 0.65 + 0.65 && dx < squadRad * 0.85 + 0.5) {
+      if (dz < squadRad * 0.68 + 0.68 && dx < squadRad * 0.88 + 0.52) {
         const loss = zMgr.dmg[zIdx];
         const zx = zMgr.px[zIdx];
         const zz = zMgr.pz[zIdx];
         zMgr.kill(zIdx);
         this.squad.addTroops(-loss);
-        this.particles.burst(zx, 1.0, zz, 0xef4444, 8, 6, 0.85, 16);
-        this.addShake(0.22, 0.14);
-        this._vibrate(18);
+        if (loss >= 2) this.spawnPopup(`-${loss}`, zx, 2.1, 0, 'bad');
+        this.particles.burst(zx, 1.0, zz, 0xef4444, 9, 6.5, 0.9, 16);
+        this.addShake(0.24, 0.15);
+        this._vibrate(20);
       }
     }
 
-    // 5. Check Squad Wipeout
     if (this.squad.count <= 0 && this.state === 'PLAYING') {
       this._onDefeat();
     }
@@ -723,7 +751,7 @@ export class ZomborieGame {
       good = gate.value >= 0;
       if (res.overflow > 0) {
         const pct = Math.round(res.powerGained * 100);
-        this.spawnPopup(`MAX ${this.squad.cap}! +${pct}% PWR`, gate.x, 2.5, 0, 'gold');
+        this.spawnPopup(`CAP 60 • +${pct}% PWR`, gate.x, 2.5, 0, 'gold');
       } else {
         this.spawnPopup(gate.value >= 0 ? `+${gate.value}` : `${gate.value}`, gate.x, 2.4, 0, good ? 'good' : 'bad');
       }
@@ -732,9 +760,9 @@ export class ZomborieGame {
         const res = this.squad.multiplyTroops(gate.value);
         if (res.overflow > 0) {
           const pct = Math.round(res.powerGained * 100);
-          this.spawnPopup(`MAX ${this.squad.cap}! +${pct}% PWR`, gate.x, 2.5, 0, 'gold');
+          this.spawnPopup(`CAP 60 • +${pct}% PWR`, gate.x, 2.5, 0, 'gold');
         } else {
-          this.spawnPopup(`×${gate.value} SQUAD!`, gate.x, 2.4, 0, 'good');
+          this.spawnPopup(`×${gate.value} SQUAD`, gate.x, 2.4, 0, 'good');
         }
       } else {
         good = false;
@@ -744,25 +772,25 @@ export class ZomborieGame {
       }
     } else if (gate.type === 'rate') {
       this.squad.boostFireRate(gate.value / 100);
-      this.spawnPopup(`⚡ +${gate.value}% FIRE RATE`, gate.x, 2.5, 0, 'gold');
+      this.spawnPopup(`+${gate.value}% FIRE RATE`, gate.x, 2.5, 0, 'gold');
     } else if (gate.type === 'power') {
       this.squad.boostPower(gate.value / 100);
-      this.spawnPopup(`🔥 +${gate.value}% POWER`, gate.x, 2.5, 0, 'gold');
+      this.spawnPopup(`+${gate.value}% FIREPOWER`, gate.x, 2.5, 0, 'gold');
     }
 
     this.sound.playGatePass(good);
-    this.particles.burst(gate.x, 1.5, 0, gate.isSpecial ? 0xfacc15 : good ? 0x38bdf8 : 0xef4444, 18, 8, 1.1, 14);
+    this.particles.burst(gate.x, 1.5, 0, gate.isSpecial ? 0xfacc15 : good ? 0x00e5ff : 0xef4444, 18, 8, 1.1, 14);
     this.addShake(good ? 0.14 : 0.34, 0.16);
     if (!good) this._vibrate(35);
   }
 
   _onBarrelBroken(bar) {
-    this.particles.burst(bar.x, 1.0, bar.z, bar.isExplosive ? 0xf97316 : 0xd97706, 16, 8, 1.05, 18);
+    this.particles.burst(bar.x, 1.0, bar.z, bar.isExplosive ? 0xf97316 : 0xd97706, 18, 8.5, 1.1, 18);
     this.score += 65;
 
     if (bar.rewardType === 'explosive') {
-      this._triggerExplosion(bar.x, bar.z, 7.5, 95 * (1 + this.wave * 0.25));
-      this.spawnPopup('BOOM!', bar.x, 2.3, bar.z, 'gold');
+      this._triggerExplosion(bar.x, bar.z, 7.6, 105 * (1 + this.wave * 0.25));
+      this.spawnPopup('DETONATION!', bar.x, 2.3, bar.z, 'gold');
       return;
     }
 
@@ -771,7 +799,7 @@ export class ZomborieGame {
       this.sound.playBarrelBreak(false);
       if (res.overflow > 0) {
         const pct = Math.round(res.powerGained * 100);
-        this.spawnPopup(`MAX! +${pct}% PWR`, bar.x, 2.2, bar.z, 'gold');
+        this.spawnPopup(`CAP 60 • +${pct}% PWR`, bar.x, 2.2, bar.z, 'gold');
       } else {
         this.spawnPopup(`+${bar.rewardValue} TROOPS`, bar.x, 2.2, bar.z, 'good');
       }
@@ -781,11 +809,11 @@ export class ZomborieGame {
     if (bar.rewardType === 'weapon') {
       const res = this.squad.upgradeWeapon(bar.rewardValue);
       this.sound.playBarrelBreak(true);
-      this.particles.burst(bar.x, 1.5, bar.z, 0xfacc15, 22, 9, 1.2, 12);
+      this.particles.burst(bar.x, 1.5, bar.z, 0xfacc15, 24, 9.5, 1.25, 12);
       if (res.upgraded) {
-        this.spawnPopup(`★ ${res.weapon.name}!`, bar.x, 2.5, bar.z, 'gold');
+        this.spawnPopup(`${res.weapon.name}!`, bar.x, 2.5, bar.z, 'gold');
       } else {
-        this.spawnPopup(`OVERCHARGE +22% PWR`, bar.x, 2.5, bar.z, 'gold');
+        this.spawnPopup(`OVERCHARGE +20% PWR`, bar.x, 2.5, bar.z, 'gold');
       }
       this.addShake(0.24, 0.18);
       return;
@@ -794,8 +822,8 @@ export class ZomborieGame {
     if (bar.rewardType === 'hero') {
       this.squad.activateHero(22);
       this.sound.playBarrelBreak(true);
-      this.particles.burst(bar.x, 1.6, bar.z, 0xf59e0b, 26, 10, 1.3, 12);
-      this.spawnPopup('⚡ MECH HERO DEPLOYED!', bar.x, 2.6, bar.z, 'gold');
+      this.particles.burst(bar.x, 1.6, bar.z, 0xf59e0b, 28, 10, 1.35, 12);
+      this.spawnPopup('MECH HERO DEPLOYED', bar.x, 2.6, bar.z, 'gold');
       this.addShake(0.28, 0.22);
     }
   }
@@ -804,17 +832,17 @@ export class ZomborieGame {
     this.kills++;
     const earned = Math.max(1, Math.round(res.coins * coinMult));
     this.runCoins += earned;
-    this.score += res.isBrute ? 90 : 25;
-    this.particles.burst(res.x, 0.9, res.z, res.skin, res.isBrute ? 14 : 7, 6.5, res.isBrute ? 1.15 : 0.8, 16);
+    this.score += res.isBrute ? 95 : 28;
+    this.particles.burst(res.x, 0.9, res.z, res.skin, res.isBrute ? 15 : 8, 7, res.isBrute ? 1.2 : 0.85, 16);
     this.sound.playZombieKill();
 
     if (res.isExploder) {
-      this._triggerExplosion(res.x, res.z, 4.8, 45 * (1 + this.wave * 0.2));
+      this._triggerExplosion(res.x, res.z, 5.0, 52 * (1 + this.wave * 0.2));
     }
   }
 
   _triggerAoE(x, z, radius, damage, coinMult) {
-    this.particles.burst(x, 0.9, z, 0xff4d6d, 10, 7, 0.95, 10);
+    this.particles.burst(x, 0.9, z, 0xff2e63, 12, 7.5, 1.0, 10);
     const zMgr = this.zombies;
     for (let i = 0; i < zMgr.max; i++) {
       if (!zMgr.active[i]) continue;
@@ -830,8 +858,8 @@ export class ZomborieGame {
     this.sound.playExplosion();
     this.addShake(0.5, 0.3);
     this._vibrate(45);
-    this.particles.burst(x, 1.2, z, 0xf97316, 26, 12, 1.35, 14);
-    this.particles.burst(x, 1.2, z, 0xfef08a, 14, 9, 1.1, 10);
+    this.particles.burst(x, 1.2, z, 0xf97316, 28, 12.5, 1.4, 14);
+    this.particles.burst(x, 1.2, z, 0xfef08a, 16, 9.5, 1.15, 10);
 
     const coinMult = this.save.getCoinMultiplier();
     const zMgr = this.zombies;
@@ -847,9 +875,7 @@ export class ZomborieGame {
     if (this.boss.active) {
       const bDist = Math.hypot(this.boss.x - x, this.boss.z - z);
       if (bDist <= radius + 2.2) {
-        if (this.boss.damage(damage * 0.85)) {
-          this._onBossDefeated();
-        }
+        if (this.boss.damage(damage * 0.85)) this._onBossDefeated();
       }
     }
   }
@@ -859,10 +885,10 @@ export class ZomborieGame {
     const bz = this.boss.z;
     this.boss.clear();
     this.sound.playExplosion();
-    this.addShake(0.65, 0.45);
+    this.addShake(0.68, 0.45);
     this._vibrate(80);
-    this.particles.burst(bx, 2.2, bz, 0xfacc15, 40, 14, 1.5, 14);
-    this.particles.burst(bx, 2.2, bz, 0xff4d6d, 30, 12, 1.3, 12);
+    this.particles.burst(bx, 2.2, bz, 0xfacc15, 42, 14.5, 1.55, 14);
+    this.particles.burst(bx, 2.2, bz, 0xff2e63, 32, 12.5, 1.35, 12);
 
     if (this.mode === 'campaign') {
       this.state = 'VICTORY';
@@ -880,11 +906,10 @@ export class ZomborieGame {
         troopsLeft: this.squad.count,
       });
     } else {
-      // ENDLESS BOSS DEFEATED -> Huge reward + Cycle to next 3D Map if dynamic!
-      const bossCoins = Math.round((120 + this.wave * 35) * this.save.getCoinMultiplier());
+      const bossCoins = Math.round((130 + this.wave * 38) * this.save.getCoinMultiplier());
       this.runCoins += bossCoins;
-      this.score += 650 + this.wave * 180;
-      this.spawnPopup(`BOSS SLAIN! +${bossCoins} 🪙`, bx, 3.0, bz, 'gold');
+      this.score += 750 + this.wave * 200;
+      this.spawnPopup(`BOSS SLAIN +${bossCoins}`, bx, 3.0, bz, 'gold');
       this.sound.playVictory();
       this.zombies.clear();
 
@@ -907,6 +932,7 @@ export class ZomborieGame {
       const isNewBest = this.save.recordEndless(this.wave, this.score, this.kills);
       this.onEvent('ENDLESS_OVER', {
         wave: this.wave,
+        timeSec: Math.floor(this.runTime),
         score: Math.floor(this.score),
         kills: this.kills,
         coins: this.runCoins,
@@ -940,6 +966,7 @@ export class ZomborieGame {
       coins: this.runCoins,
       kills: this.kills,
       wave: this.wave,
+      runSec: Math.floor(this.runTime),
       score: Math.floor(this.score),
       progress,
       bossActive: this.boss.active,
@@ -947,7 +974,6 @@ export class ZomborieGame {
       bossHp: Math.ceil(this.boss.hp),
       bossMaxHp: this.boss.maxHp,
       fps: this.currentFps,
-      heroActive: this.squad.heroTimer > 0,
     });
   }
 
@@ -960,7 +986,6 @@ export class ZomborieGame {
     this.lastTime = now;
     const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
-    // FPS measurement & gentle adaptive mobile safeguard
     this.fpsAccum += rawDt;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.75) {
@@ -979,7 +1004,6 @@ export class ZomborieGame {
     }
 
     if (this.state === 'MENU') {
-      // Live 3D animated bridge showcase with squad framed cleanly in center viewport!
       this.world.update(dt, 11.5);
       this.squad.targetX = Math.sin(now * 0.0009) * 1.85;
       this.squad.update(dt, false, this.bullets, this.sound);
@@ -990,9 +1014,8 @@ export class ZomborieGame {
     }
 
     if (this.state === 'PLAYING') {
-      // Keyboard lateral movement
-      if (this.keys.left) this.squad.setTargetX(this.squad.targetX - 11.5 * dt);
-      if (this.keys.right) this.squad.setTargetX(this.squad.targetX + 11.5 * dt);
+      if (this.keys.left) this.squad.setTargetX(this.squad.targetX - 11.8 * dt);
+      if (this.keys.right) this.squad.setTargetX(this.squad.targetX + 11.8 * dt);
 
       const envSpeed = this.boss.active ? this.scrollSpeed * 0.38 : this.scrollSpeed;
       this.world.update(dt, envSpeed);
@@ -1005,27 +1028,41 @@ export class ZomborieGame {
       this.zombies.update(dt, this.scrollSpeed, this.squad.x);
       this.particles.update(dt);
 
-      // Boss AI + telegraphed ground slam
+      // Boss AI + Multi-Archetype Telegraphed Hazard Impacts
       if (this.boss.active) {
         const bEvents = this.boss.update(dt, this.squad.x);
-        if (bEvents.slamImpact) {
+        for (const imp of bEvents.impacts) {
           this.sound.playExplosion();
-          this.addShake(0.5, 0.3);
-          this.particles.burst(bEvents.slamX, 0.5, 0, 0xff2a55, 22, 10, 1.25, 16);
-          const dist = Math.abs(this.squad.x - bEvents.slamX);
-          if (dist < this.boss.slamRadius + this.squad.getCrowdRadius() * 0.35) {
-            const loss = Math.max(2, Math.ceil(this.squad.count * 0.24));
+          this.addShake(0.5, 0.28);
+          this.particles.burst(imp.x, 0.5, 0, imp.colorHex, 24, 10.5, 1.3, 16);
+
+          const squadRad = this.squad.getCrowdRadius() * 0.35;
+          const hitSquad = imp.shape === 'lane'
+            ? Math.abs(this.squad.x - imp.x) < imp.radius + squadRad
+            : Math.abs(this.squad.x - imp.x) < imp.radius + squadRad;
+
+          if (hitSquad) {
+            const loss = Math.max(3, Math.ceil(this.squad.count * 0.24));
             this.squad.addTroops(-loss);
-            this.spawnPopup(`SLAM! -${loss}`, bEvents.slamX, 2.3, 0, 'bad');
+            this.spawnPopup(`HIT! -${loss}`, imp.x, 2.3, 0, 'bad');
             this._vibrate(60);
           } else {
-            this.spawnPopup('DODGED!', this.squad.x, 2.4, 0, 'good');
+            this.spawnPopup('DODGED', this.squad.x, 2.4, 0, 'good');
           }
         }
         if (bEvents.spawnMinions) {
-          const hpScale = this.mode === 'endless' ? 1 + this.wave * 0.45 : this.currentLevel.zombieHpScale;
-          this.zombies.spawnPack(-3.2, this.boss.z + 2, 4, hpScale);
-          this.zombies.spawnPack(3.2, this.boss.z + 2, 4, hpScale);
+          const minutes = this.runTime / 60;
+          const hpScale = this.mode === 'endless'
+            ? Math.pow(1.82, minutes) * (1 + this.wave * 0.3)
+            : this.currentLevel.zombieHpScale;
+          const speedScale = this.mode === 'endless' ? Math.min(2.0, 1 + minutes * 0.22) : 1.0;
+          const mix = bEvents.minionArchetype === 'runner'
+            ? { walker: 0.2, runner: 0.7, brute: 0.1, exploder: 0 }
+            : bEvents.minionArchetype === 'brute'
+              ? { walker: 0.35, runner: 0.25, brute: 0.4, exploder: 0 }
+              : { walker: 0.65, runner: 0.25, brute: 0.1, exploder: 0 };
+          this.zombies.spawnPack(-3.2, this.boss.z + 2, 5, hpScale, mix, speedScale, 0);
+          this.zombies.spawnPack(3.2, this.boss.z + 2, 5, hpScale, mix, speedScale, 0);
         }
         if (bEvents.breached) {
           this.squad.addTroops(-this.squad.count);
@@ -1041,7 +1078,6 @@ export class ZomborieGame {
       this.world.update(dt, 3.0);
     }
 
-    // Dynamic trailing camera + micro screen-shake
     let camX = this.squad.x * 0.24;
     let camY = this.baseCamPos.y;
     let camZ = this.baseCamPos.z;

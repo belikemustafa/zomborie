@@ -1,25 +1,24 @@
-# ZOMBORIE — 3D Squad Bridge Survival Shooter
+# ZOMBORIE
 
-A high-FPS, mobile-first 3D squad survival runner shooter inspired by viral bridge-shooter gameplay — built with **Three.js WebGL2**, instanced 3D rendering, real-time shadows, procedural Web Audio SFX, and installable PWA support.
+3D mobile-first squad bridge shooter built with Three.js WebGL2, articulated instanced animations, procedural Web Audio SFX, and offline PWA support.
 
-## Features
-- **True 3D Graphics & Locked 60 FPS**: InstancedMesh rendering for soldiers, zombies, plasma bolts, and particles with real-time directional shadows, glossy stylized 3D models, dynamic camera kick, and adaptive mobile quality scaling.
-- **5 Handcrafted 3D Maps & 15 Campaign Levels**:
-  1. **Crimson Bridge** — Golden Bay suspension crossing over shimmering ocean water
-  2. **Neon Overpass** — Cyberpunk twilight skyway with glowing skyline silhouettes & rain
-  3. **Canyon Convoy** — Red-rock desert mesa viaduct with warm golden-hour lighting & dust
-  4. **Arctic Causeway** — Glacial suspension strait with icebergs & falling snow
-  5. **Volcanic Citadel** — Obsidian fortress bridge above glowing magma rivers & embers
-- **Iconic Core Gameplay**:
-  - One-finger smooth horizontal slide controls (touch drag on mobile, mouse drag or `A`/`D`/Arrow keys on desktop).
-  - **Shootable Math Gates** (`+N`, `-N`, `×2`, `÷2`, Fire Rate, Squad Power) — hammer red gates to flip them blue!
-  - **Numbered Wooden & Explosive Barrels** with rotating 3D rewards on top (reinforcement soldiers, Assault Rifle / Minigun / Nova Plasma Launcher upgrades, Heavy Mech Hero, explosive TNT blasts).
-  - **Towering Level Bosses** with telegraphed dodgeable Ground Slam attacks.
-- **Troop-Capped Endless Mode (Max 60 Troops)**:
-  - Hard 60-troop cap guarantees smooth 60 FPS and crisp visual readability with zero troop bloat.
-  - Excess troops beyond 60 automatically convert into **Veteran Squad Firepower (`PWR ×`)** and upgrade helmets to electric-cyan & golden veteran tiers.
-  - Choose a single favorite map or **All Maps Cycle** (transitions to the next 3D world after every Boss defeat!).
-- **Persistent Squad Armory**: Spend earned coins on Starting Squad, Firepower, Rapid Loader, and War Spoils.
+**Live Play:** https://belikemustafa.github.io/zomborie/
 
-## Play Locally or Install on Mobile
-Serve the repository root with any static HTTP server (or visit GitHub Pages) and tap **Add to Home Screen** on Android/iOS for fullscreen native-like mobile play.
+## Highlights
+- **Articulated 3D Characters & High-Visibility Combat**:
+  - Detailed multi-part soldiers (tactical helmet + brim + ear guards, armored vest, radio backpack, articulated sprinting legs, recoil, muzzle flashes) and zombies (sculpted skull/jaw, glowing eyes, hunched shoulders, articulated clawing arms & shambling legs, hats, radioactive Exploder canisters).
+  - Dual-layer luminous plasma bolts (vivid colored halo + white-hot core) across 4 weapon tiers: Pulse Carbine, Striker AR-74, Vulcan Rotary, and Nova Cannon.
+- **5 Maps & 15 Uncapped Campaign Stages**:
+  - Crimson Bridge, Neon Overpass, Canyon Convoy, Arctic Causeway, and Volcanic Citadel.
+  - **Uncapped troop count** in Campaign Mode (with up to 160 soldiers individually rendered at 60 FPS and full DPS scaling beyond).
+- **5 Distinct Zombie Boss Archetypes**:
+  - **Riot Juggernaut** (riot shield + spiked mace + heavy ground slam)
+  - **Plague / Venom Matriarch** (pulsing acid sacs + scythe claws + dual acid barrages)
+  - **Iron Butcher** (welded skull mask + giant cleaver + half-lane sweep attacks)
+  - **Cryo Behemoth** (ice spires + frost ribcage + triple ice-spike cascade)
+  - **Omega Bio-Mech Tyrant** (twin plasma cannons + back tendrils + multi-pattern strikes)
+- **Relentless Troop-Capped Endless Mode**:
+  - Strict **60-troop cap** (overflow promotes into Veteran Firepower `PWR ×`).
+  - Scales aggressively every minute in zombie HP, sprint speed, Brute/Runner density, encounter tempo, and contact damage so hordes actively push into and drain your front line.
+- **Earned Skills & Tactical Upgrades**:
+  - High-value weapon barrels, Mech Hero barrels, and multiplier/fire-rate gates require deliberate focus fire to break or flip.
