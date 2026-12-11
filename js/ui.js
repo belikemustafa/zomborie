@@ -1,0 +1,511 @@
+// AAA Mobile-Native UI Controller & Bootstrap for ZOMBORIE
+
+import { LEVELS, MAPS, UPGRADES, GAME_CONSTANTS } from './config.js';
+import { SaveManager } from './storage.js';
+import { SoundEngine } from './audio.js';
+import { ZomborieGame } from './game.js';
+
+const $ = (id) => document.getElementById(id);
+
+class ZomborieUI {
+  constructor() {
+    this.save = new SaveManager();
+    this.sound = new SoundEngine(this.save.data.settings.sound);
+
+    // Cached HUD state so we NEVER touch DOM unnecessarily at 60 FPS
+    this.lastHud = {};
+    this.bannerTimeout = null;
+
+    this.game = new ZomborieGame({
+      canvas: $('game-canvas'),
+      popupLayer: $('popup-layer'),
+      save: this.save,
+      sound: this.sound,
+      onHudUpdate: (data) => this.updateHud(data),
+      onEvent: (type, payload) => this.handleEvent(type, payload),
+    });
+
+    this._bindButtons();
+    this.refreshMenu();
+    this._registerServiceWorker();
+  }
+
+  _registerServiceWorker() {
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+
+  _bindButtons() {
+    // Home Screen primary buttons
+    $('btn-play-campaign').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      const lvlId = this.save.data.selectedLevel || this.save.data.unlockedLevel || 1;
+      this.game.startCampaign(lvlId);
+    });
+
+    $('btn-play-endless').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      this._openModal('modal-endless');
+      this._renderEndlessMapChoices();
+    });
+
+    $('btn-start-endless-go').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      this._closeAllModals();
+      const sel = this.save.data.endlessMapIndex;
+      this.game.startEndless(sel);
+    });
+
+    $('btn-open-maps').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      this._renderCampaignMaps();
+      this._openModal('modal-maps');
+    });
+
+    $('btn-open-armory').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      this._renderArmory();
+      this._openModal('modal-armory');
+    });
+
+    $('btn-open-settings').addEventListener('click', () => {
+      this.sound.unlock();
+      this.sound.playClick();
+      this._syncSettingsUI();
+      this._openModal('modal-settings');
+    });
+
+    // Modal close buttons
+    document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sound.playClick();
+        this._closeAllModals();
+      });
+    });
+
+    // HUD Pause
+    $('btn-pause').addEventListener('click', () => {
+      this.sound.playClick();
+      this.game.pause();
+    });
+
+    $('btn-resume').addEventListener('click', () => {
+      this.sound.playClick();
+      this.game.resume();
+    });
+
+    $('btn-restart').addEventListener('click', () => {
+      this.sound.playClick();
+      this._closeAllModals();
+      if (this.game.mode === 'endless') {
+        this.game.startEndless(this.save.data.endlessMapIndex);
+      } else {
+        this.game.startCampaign(this.game.currentLevel.id);
+      }
+    });
+
+    $('btn-quit-menu').addEventListener('click', () => {
+      this.sound.playClick();
+      this._closeAllModals();
+      this.game.returnToMenu();
+      this.showScreen('screen-home');
+      this.refreshMenu();
+    });
+
+    // Result screen actions
+    $('btn-result-primary').addEventListener('click', () => {
+      this.sound.playClick();
+      if (this.resultAction === 'next') {
+        const nextId = Math.min(15, this.game.currentLevel.id + 1);
+        this.save.data.selectedLevel = nextId;
+        this.save.save();
+        this.game.startCampaign(nextId);
+      } else if (this.resultAction === 'retry-endless') {
+        this.game.startEndless(this.save.data.endlessMapIndex);
+      } else {
+        this.game.startCampaign(this.game.currentLevel.id);
+      }
+    });
+
+    $('btn-result-armory').addEventListener('click', () => {
+      this.sound.playClick();
+      this.game.returnToMenu();
+      this.showScreen('screen-home');
+      this.refreshMenu();
+      this._renderArmory();
+      this._openModal('modal-armory');
+    });
+
+    $('btn-result-home').addEventListener('click', () => {
+      this.sound.playClick();
+      this.game.returnToMenu();
+      this.showScreen('screen-home');
+      this.refreshMenu();
+    });
+
+    // Settings toggles
+    $('toggle-sound').addEventListener('click', () => {
+      const next = !this.save.data.settings.sound;
+      this.save.data.settings.sound = next;
+      this.save.save();
+      this.sound.setEnabled(next);
+      this.sound.playClick();
+      this._syncSettingsUI();
+    });
+
+    $('toggle-quality').addEventListener('click', () => {
+      const next = this.save.data.settings.quality === 'high' ? 'medium' : 'high';
+      this.save.data.settings.quality = next;
+      this.save.save();
+      this.game.applyQuality(next);
+      this.sound.playClick();
+      this._syncSettingsUI();
+    });
+
+    $('toggle-haptics').addEventListener('click', () => {
+      const next = !this.save.data.settings.haptics;
+      this.save.data.settings.haptics = next;
+      this.save.save();
+      this.sound.playClick();
+      this._syncSettingsUI();
+    });
+  }
+
+  showScreen(screenId) {
+    ['screen-home', 'screen-hud', 'screen-result'].forEach((id) => {
+      $(id).classList.toggle('active', id === screenId);
+    });
+  }
+
+  _openModal(modalId) {
+    this._closeAllModals();
+    $(modalId).classList.add('active');
+  }
+
+  _closeAllModals() {
+    document.querySelectorAll('.modal-backdrop').forEach((m) => m.classList.remove('active'));
+  }
+
+  refreshMenu() {
+    const d = this.save.data;
+    const selLvl = LEVELS[(d.selectedLevel || 1) - 1] || LEVELS[0];
+    const map = MAPS[selLvl.mapIndex];
+
+    $('home-coins').textContent = d.coins.toLocaleString();
+    $('home-level-badge').textContent = `LEVEL ${selLvl.id} • ${map.name.toUpperCase()}`;
+    $('home-level-sub').textContent = selLvl.name;
+    $('home-endless-best').textContent = d.endlessBestWave > 0
+      ? `BEST WAVE ${d.endlessBestWave} • ${d.endlessBestScore.toLocaleString()} PTS`
+      : `MAX ${GAME_CONSTANTS.ENDLESS_TROOP_CAP} TROOPS • POWER OVERDRIVE`;
+
+    // Show upgrade notification dot if player can afford any upgrade
+    const canBuy = UPGRADES.some((u) => d.coins >= this.save.getUpgradeCost(u.id));
+    $('armory-dot').style.display = canBuy ? 'block' : 'none';
+
+    this.game.previewMap(selLvl.mapIndex);
+  }
+
+  _renderCampaignMaps() {
+    const container = $('maps-list');
+    container.innerHTML = '';
+    const d = this.save.data;
+
+    MAPS.forEach((map, mIdx) => {
+      const card = document.createElement('div');
+      card.className = 'world-card';
+      card.style.setProperty('--world-accent', map.accent);
+
+      const header = document.createElement('div');
+      header.className = 'world-header';
+      header.style.background = map.previewGradient;
+      header.innerHTML = `
+        <span class="world-badge">${map.badge}</span>
+        <div class="world-title">${map.name}</div>
+        <div class="world-sub">${map.subtitle}</div>
+      `;
+      card.appendChild(header);
+
+      const row = document.createElement('div');
+      row.className = 'level-grid';
+      const worldLevels = LEVELS.filter((l) => l.mapIndex === mIdx);
+
+      worldLevels.forEach((lvl) => {
+        const unlocked = lvl.id <= d.unlockedLevel;
+        const stars = d.stars[lvl.id] || 0;
+        const selected = lvl.id === d.selectedLevel;
+
+        const btn = document.createElement('button');
+        btn.className = `lvl-tile ${unlocked ? 'unlocked' : 'locked'} ${selected ? 'selected' : ''}`;
+        btn.disabled = !unlocked;
+        btn.innerHTML = `
+          <div class="lvl-num">${unlocked ? lvl.id : '🔒'}</div>
+          <div class="lvl-name">${lvl.name}</div>
+          <div class="lvl-stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>
+        `;
+        if (unlocked) {
+          btn.addEventListener('click', () => {
+            this.sound.playClick();
+            this.save.data.selectedLevel = lvl.id;
+            this.save.save();
+            this._closeAllModals();
+            this.refreshMenu();
+            this.game.startCampaign(lvl.id);
+          });
+        }
+        row.appendChild(btn);
+      });
+
+      card.appendChild(row);
+      container.appendChild(card);
+    });
+  }
+
+  _renderEndlessMapChoices() {
+    const list = $('endless-map-grid');
+    list.innerHTML = '';
+    const currentSel = this.save.data.endlessMapIndex;
+
+    const options = [
+      { idx: -1, name: 'All Maps Cycle', sub: 'Shifts biome every Boss!', grad: 'linear-gradient(135deg, #ec4899, #8b5cf6, #06b6d4)' },
+      ...MAPS.map((m, idx) => ({ idx, name: m.name, sub: m.badge, grad: m.previewGradient })),
+    ];
+
+    options.forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.className = `endless-map-chip ${currentSel === opt.idx ? 'selected' : ''}`;
+      btn.style.background = opt.grad;
+      btn.innerHTML = `<div class="chip-name">${opt.name}</div><div class="chip-sub">${opt.sub}</div>`;
+      btn.addEventListener('click', () => {
+        this.sound.playClick();
+        this.save.data.endlessMapIndex = opt.idx;
+        this.save.save();
+        if (opt.idx >= 0) this.game.previewMap(opt.idx);
+        this._renderEndlessMapChoices();
+      });
+      list.appendChild(btn);
+    });
+  }
+
+  _renderArmory() {
+    const list = $('armory-list');
+    list.innerHTML = '';
+    $('armory-coins').textContent = this.save.data.coins.toLocaleString();
+
+    UPGRADES.forEach((u) => {
+      const lvl = this.save.data.upgrades[u.id] || 0;
+      const isMax = lvl >= u.maxLevel;
+      const cost = this.save.getUpgradeCost(u.id);
+      const affordable = !isMax && this.save.data.coins >= cost;
+
+      const row = document.createElement('div');
+      row.className = 'upgrade-row';
+      row.innerHTML = `
+        <div class="upg-icon">${u.icon}</div>
+        <div class="upg-info">
+          <div class="upg-title">${u.name} <span class="upg-lvl">LV.${lvl}/${u.maxLevel}</span></div>
+          <div class="upg-desc">${u.desc}</div>
+          <div class="upg-stat">${u.effectText(lvl)}</div>
+        </div>
+        <button class="upg-buy ${affordable ? 'can-buy' : ''}" ${affordable ? '' : 'disabled'}>
+          ${isMax ? 'MAX' : `🪙 ${cost}`}
+        </button>
+      `;
+
+      const buyBtn = row.querySelector('.upg-buy');
+      buyBtn.addEventListener('click', () => {
+        if (this.save.buyUpgrade(u.id)) {
+          this.sound.playGateFlip();
+          this._renderArmory();
+          this.refreshMenu();
+        }
+      });
+      list.appendChild(row);
+    });
+  }
+
+  _syncSettingsUI() {
+    const s = this.save.data.settings;
+    $('toggle-sound').textContent = s.sound ? 'ON' : 'OFF';
+    $('toggle-sound').classList.toggle('is-on', s.sound);
+    $('toggle-quality').textContent = s.quality === 'high' ? 'ULTRA 60' : 'BATTERY 60';
+    $('toggle-quality').classList.toggle('is-on', s.quality === 'high');
+    $('toggle-haptics').textContent = s.haptics ? 'ON' : 'OFF';
+    $('toggle-haptics').classList.toggle('is-on', s.haptics);
+  }
+
+  _showBanner(title, subtitle = '', tone = 'info') {
+    const el = $('hud-banner');
+    $('hud-banner-title').textContent = title;
+    $('hud-banner-sub').textContent = subtitle;
+    el.className = `hud-banner show tone-${tone}`;
+    clearTimeout(this.bannerTimeout);
+    this.bannerTimeout = setTimeout(() => {
+      el.classList.remove('show');
+    }, 2300);
+  }
+
+  handleEvent(type, payload = {}) {
+    if (type === 'RUN_STARTED') {
+      this._closeAllModals();
+      this.showScreen('screen-hud');
+      $('drag-hint').classList.remove('hidden');
+      $('hud-boss-wrap').classList.remove('active');
+      $('hud-progress-wrap').style.display = 'flex';
+      if (payload.mode === 'campaign') {
+        $('hud-stage-tag').textContent = `LVL ${payload.level.id} • ${payload.map.name}`;
+        this._showBanner(`LEVEL ${payload.level.id}`, payload.level.name.toUpperCase(), 'info');
+      } else {
+        $('hud-stage-tag').textContent = `ENDLESS • ${payload.map.name}`;
+        this._showBanner('ENDLESS SURVIVAL', `MAX ${GAME_CONSTANTS.ENDLESS_TROOP_CAP} SQUAD CAP • OVERDRIVE`, 'endless');
+      }
+      return;
+    }
+
+    if (type === 'FIRST_MOVE') {
+      $('drag-hint').classList.add('hidden');
+      return;
+    }
+
+    if (type === 'BOSS_WARNING') {
+      $('hud-boss-wrap').classList.add('active');
+      $('hud-progress-wrap').style.display = 'none';
+      this._showBanner('⚠ BOSS INCOMING', payload.name, 'boss');
+      return;
+    }
+
+    if (type === 'WAVE_BANNER') {
+      this._showBanner(`WAVE ${payload.wave}`, 'HORDE INTENSIFYING!', 'endless');
+      return;
+    }
+
+    if (type === 'MAP_SHIFT') {
+      $('hud-stage-tag').textContent = `ENDLESS • ${payload.map.name}`;
+      $('hud-boss-wrap').classList.remove('active');
+      $('hud-progress-wrap').style.display = 'flex';
+      this._showBanner('ZONE CLEARED!', `ENTERING ${payload.map.name.toUpperCase()}`, 'good');
+      return;
+    }
+
+    if (type === 'PAUSED') {
+      this._openModal('modal-pause');
+      return;
+    }
+
+    if (type === 'RESUMED') {
+      this._closeAllModals();
+      return;
+    }
+
+    if (type === 'VICTORY') {
+      this.showScreen('screen-result');
+      $('result-card').className = 'result-card is-victory';
+      $('result-title').textContent = 'VICTORY!';
+      $('result-sub').textContent = `LEVEL ${payload.level.id} CLEARED • ${payload.level.name}`;
+      $('result-stars').style.display = 'flex';
+      $('result-stars').innerHTML = [1, 2, 3].map((n) => `<span class="star ${n <= payload.stars ? 'earned' : ''}">★</span>`).join('');
+      $('stat-a-label').textContent = 'ZOMBIES SLAIN';
+      $('stat-a-val').textContent = payload.kills;
+      $('stat-b-label').textContent = 'TROOPS LEFT';
+      $('stat-b-val').textContent = payload.troopsLeft;
+      $('stat-c-label').textContent = 'COINS EARNED';
+      $('stat-c-val').textContent = `+${payload.coins}`;
+
+      this.resultAction = payload.level.id < 15 ? 'next' : 'retry';
+      $('btn-result-primary').querySelector('.btn-main').textContent = payload.level.id < 15 ? `NEXT LEVEL ${payload.level.id + 1} ▶` : 'PLAY AGAIN ↻';
+      return;
+    }
+
+    if (type === 'DEFEAT') {
+      this.showScreen('screen-result');
+      $('result-card').className = 'result-card is-defeat';
+      $('result-title').textContent = 'SQUAD OVERRUN';
+      $('result-sub').textContent = `LEVEL ${payload.level.id} • UPGRADE ARMORY & RETRY`;
+      $('result-stars').style.display = 'none';
+      $('stat-a-label').textContent = 'ZOMBIES SLAIN';
+      $('stat-a-val').textContent = payload.kills;
+      $('stat-b-label').textContent = 'LEVEL';
+      $('stat-b-val').textContent = payload.level.id;
+      $('stat-c-label').textContent = 'COINS KEPT';
+      $('stat-c-val').textContent = `+${payload.coins}`;
+      this.resultAction = 'retry';
+      $('btn-result-primary').querySelector('.btn-main').textContent = 'RETRY LEVEL ↻';
+      return;
+    }
+
+    if (type === 'ENDLESS_OVER') {
+      this.showScreen('screen-result');
+      $('result-card').className = 'result-card is-endless';
+      $('result-title').textContent = payload.isNewBest ? 'NEW RECORD!' : 'ENDLESS COMPLETE';
+      $('result-sub').textContent = `SURVIVED TO WAVE ${payload.wave} • PWR ×${payload.powerMult.toFixed(1)}`;
+      $('result-stars').style.display = 'none';
+      $('stat-a-label').textContent = 'SCORE';
+      $('stat-a-val').textContent = payload.score.toLocaleString();
+      $('stat-b-label').textContent = 'ZOMBIES SLAIN';
+      $('stat-b-val').textContent = payload.kills;
+      $('stat-c-label').textContent = 'COINS EARNED';
+      $('stat-c-val').textContent = `+${payload.coins}`;
+      this.resultAction = 'retry-endless';
+      $('btn-result-primary').querySelector('.btn-main').textContent = 'PLAY ENDLESS AGAIN ↻';
+    }
+  }
+
+  updateHud(d) {
+    const prev = this.lastHud;
+
+    const troopStr = d.mode === 'endless' ? `${d.troops}/${d.cap}` : `${d.troops}`;
+    if (d.force || prev.troopStr !== troopStr) {
+      $('hud-troops').textContent = troopStr;
+      $('hud-troop-pill').classList.toggle('is-capped', d.troops >= d.cap);
+      prev.troopStr = troopStr;
+    }
+
+    const pwrStr = d.powerMult > 1.04 ? `PWR ×${d.powerMult.toFixed(1)}` : d.weaponName;
+    if (d.force || prev.pwrStr !== pwrStr) {
+      $('hud-power-tag').textContent = pwrStr;
+      prev.pwrStr = pwrStr;
+    }
+
+    if (d.force || prev.coins !== d.coins) {
+      $('hud-coins').textContent = d.coins;
+      prev.coins = d.coins;
+    }
+
+    if (d.force || prev.fps !== d.fps) {
+      $('hud-fps').textContent = `${d.fps} FPS`;
+      prev.fps = d.fps;
+    }
+
+    if (d.bossActive) {
+      $('hud-boss-wrap').classList.add('active');
+      $('hud-progress-wrap').style.display = 'none';
+      if (prev.bossName !== d.bossName) {
+        $('hud-boss-name').textContent = d.bossName;
+        prev.bossName = d.bossName;
+      }
+      if (prev.bossHp !== d.bossHp) {
+        $('hud-boss-hp-text').textContent = `${d.bossHp}`;
+        const pct = Math.max(0, Math.min(100, (d.bossHp / Math.max(1, d.bossMaxHp)) * 100));
+        $('hud-boss-fill').style.width = `${pct.toFixed(1)}%`;
+        prev.bossHp = d.bossHp;
+      }
+    } else {
+      const pct = Math.round(d.progress * 100);
+      if (d.force || prev.pct !== pct || prev.wave !== d.wave) {
+        $('hud-progress-fill').style.width = `${pct}%`;
+        $('hud-progress-label').textContent = d.mode === 'endless' ? `WAVE ${d.wave} • ${d.score.toLocaleString()}` : `${pct}%`;
+        prev.pct = pct;
+        prev.wave = d.wave;
+      }
+    }
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  new ZomborieUI();
+});

@@ -1,0 +1,18 @@
+{
+  "name": "ZOMBORIE — 3D Squad Survival Shooter",
+  "short_name": "ZOMBORIE",
+  "description": "3D mobile bridge squad shooter with 5 worlds, 15 levels, boss fights, and troop-capped 60 FPS Endless Mode.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1222",
+  "theme_color": "#0b1222",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0284c7"/>
+      <stop offset="55%" stop-color="#1e3a8a"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="helm" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7dd3fc"/>
+      <stop offset="55%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#0369a1"/>
+    </linearGradient>
+    <linearGradient id="gate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f87171"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Red bridge towers -->
+  <rect x="64" y="96" width="38" height="310" rx="8" fill="url(#gate)"/>
+  <rect x="410" y="96" width="38" height="310" rx="8" fill="url(#gate)"/>
+  <rect x="64" y="138" width="384" height="24" rx="6" fill="#ef4444"/>
+  <!-- Cyan plasma bolts -->
+  <ellipse cx="210" cy="182" rx="12" ry="30" fill="#38e8ff"/>
+  <ellipse cx="256" cy="144" rx="14" ry="34" fill="#bae6fd"/>
+  <ellipse cx="302" cy="182" rx="12" ry="30" fill="#38e8ff"/>
+  <!-- Stylized blue helmet trooper -->
+  <circle cx="256" cy="316" r="64" fill="#ffd5b0"/>
+  <path d="M174 304 C174 236 338 236 338 304 L348 322 L164 322 Z" fill="url(#helm)" stroke="#0c4a6e" stroke-width="10"/>
+  <ellipse cx="228" cy="272" rx="22" ry="11" fill="#e0f2fe" opacity="0.6" transform="rotate(-18 228 272)"/>
+  <rect x="200" y="370" width="112" height="72" rx="24" fill="#f8fafc" stroke="#1e293b" stroke-width="10"/>
+  <!-- Z emblem -->
+  <text x="256" y="424" text-anchor="middle" font-family="Impact, sans-serif" font-size="48" fill="#0284c7">Z</text>
+</svg>

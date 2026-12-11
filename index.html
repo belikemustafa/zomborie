@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1222" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="ZOMBORIE — 3D Squad Bridge Shooter with 5 Maps, 15 Campaign Levels, Boss Battles & Troop-Capped Endless Survival at 60 FPS." />
+  <title>ZOMBORIE — 3D Squad Survival Shooter</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="apple-touch-icon" href="./assets/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Russo+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <!-- 3D WebGL Viewport -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- 3D->2D Pooled Floating Popups Layer -->
+    <div id="popup-layer"></div>
+
+    <!-- ========================================================= -->
+    <!-- HOME SCREEN OVERLAY (Live 3D Bridge Marching Behind!)     -->
+    <!-- ========================================================= -->
+    <section id="screen-home" class="screen active">
+      <header class="home-top-bar">
+        <div class="coin-pill">
+          <span class="coin-icon">🪙</span>
+          <span id="home-coins">150</span>
+        </div>
+        <button id="btn-open-settings" class="icon-btn" aria-label="Settings">⚙</button>
+      </header>
+
+      <div class="logo-block">
+        <div class="logo-kicker">3D SQUAD SURVIVAL</div>
+        <h1 class="game-logo">ZOMBORIE</h1>
+        <div id="home-level-badge" class="stage-chip">LEVEL 1 • CRIMSON BRIDGE</div>
+        <div id="home-level-sub" class="stage-sub">Bridgehead</div>
+      </div>
+
+      <div class="home-bottom-dock">
+        <button id="btn-play-campaign" class="arcade-btn btn-play">
+          <span class="btn-shine"></span>
+          <span class="btn-main">PLAY CAMPAIGN</span>
+          <span class="btn-caption">15 LEVELS • 5 3D MAPS</span>
+        </button>
+
+        <button id="btn-play-endless" class="arcade-btn btn-endless">
+          <span class="btn-shine"></span>
+          <span class="btn-main">🔥 ENDLESS MODE</span>
+          <span id="home-endless-best" class="btn-caption">MAX 60 TROOPS • POWER OVERDRIVE</span>
+        </button>
+
+        <div class="dock-row">
+          <button id="btn-open-maps" class="arcade-btn btn-secondary">
+            <span>🗺 MAPS</span>
+          </button>
+          <button id="btn-open-armory" class="arcade-btn btn-secondary">
+            <span>⚔ ARMORY</span>
+            <span id="armory-dot" class="notif-dot"></span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- IN-GAME HUD (Clean Mobile Shooter Layout)                 -->
+    <!-- ========================================================= -->
+    <section id="screen-hud" class="screen">
+      <div class="hud-top">
+        <div class="hud-left">
+          <button id="btn-pause" class="hud-pause-btn" aria-label="Pause">❚❚</button>
+          <div class="hud-coin-mini">🪙 <span id="hud-coins">0</span></div>
+        </div>
+
+        <!-- Iconic Top-Center Skull Progress / Boss HP Bar -->
+        <div class="hud-center">
+          <div id="hud-progress-wrap" class="skull-bar-wrap">
+            <div class="skull-badge">💀</div>
+            <div class="bar-track">
+              <div id="hud-progress-fill" class="bar-fill progress-fill"></div>
+              <span id="hud-progress-label" class="bar-text">0%</span>
+            </div>
+          </div>
+
+          <div id="hud-boss-wrap" class="skull-bar-wrap boss-bar-wrap">
+            <div class="skull-badge boss-skull">☠</div>
+            <div class="bar-track boss-track">
+              <div id="hud-boss-fill" class="bar-fill boss-fill"></div>
+              <span id="hud-boss-hp-text" class="bar-text">1000</span>
+            </div>
+            <div id="hud-boss-name" class="boss-name-tag">MEGA BOSS</div>
+          </div>
+
+          <div id="hud-stage-tag" class="hud-stage-tag">LVL 1 • CRIMSON BRIDGE</div>
+        </div>
+
+        <div class="hud-right">
+          <div id="hud-troop-pill" class="troop-pill">
+            <span class="troop-helmet">🪖</span>
+            <span id="hud-troops">8</span>
+          </div>
+          <div id="hud-power-tag" class="power-tag">RIFLE</div>
+          <div id="hud-fps" class="fps-tag">60 FPS</div>
+        </div>
+      </div>
+
+      <!-- Dramatic Center Event Banner -->
+      <div id="hud-banner" class="hud-banner">
+        <div id="hud-banner-title" class="banner-title">LEVEL 1</div>
+        <div id="hud-banner-sub" class="banner-sub">BRIDGEHEAD</div>
+      </div>
+
+      <!-- First-Touch Slide Hint -->
+      <div id="drag-hint" class="drag-hint">
+        <div class="drag-pill">
+          <span class="drag-arrow">◀</span>
+          <span>SLIDE TO MOVE</span>
+          <span class="drag-arrow">▶</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- VICTORY / DEFEAT / ENDLESS SUMMARY SCREEN                 -->
+    <!-- ========================================================= -->
+    <section id="screen-result" class="screen">
+      <div id="result-card" class="result-card is-victory">
+        <div id="result-title" class="result-title">VICTORY!</div>
+        <div id="result-sub" class="result-sub">LEVEL 1 CLEARED</div>
+        <div id="result-stars" class="result-stars"></div>
+
+        <div class="result-stats">
+          <div class="stat-box">
+            <div id="stat-a-label" class="stat-label">ZOMBIES SLAIN</div>
+            <div id="stat-a-val" class="stat-val">0</div>
+          </div>
+          <div class="stat-box">
+            <div id="stat-b-label" class="stat-label">TROOPS LEFT</div>
+            <div id="stat-b-val" class="stat-val">0</div>
+          </div>
+          <div class="stat-box highlight">
+            <div id="stat-c-label" class="stat-label">COINS EARNED</div>
+            <div id="stat-c-val" class="stat-val">+0</div>
+          </div>
+        </div>
+
+        <div class="result-actions">
+          <button id="btn-result-primary" class="arcade-btn btn-play">
+            <span class="btn-shine"></span>
+            <span class="btn-main">NEXT LEVEL ▶</span>
+          </button>
+          <div class="dock-row">
+            <button id="btn-result-armory" class="arcade-btn btn-secondary">⚔ ARMORY</button>
+            <button id="btn-result-home" class="arcade-btn btn-secondary">🏠 HOME</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================= -->
+    <!-- MODALS: MAPS / LEVELS, ENDLESS SETUP, ARMORY, PAUSE, CFG  -->
+    <!-- ========================================================= -->
+    <div id="modal-maps" class="modal-backdrop">
+      <div class="modal-sheet tall">
+        <div class="modal-head">
+          <h2>CAMPAIGN MAPS</h2>
+          <button class="modal-close" data-close-modal>✕</button>
+        </div>
+        <div id="maps-list" class="modal-scroll"></div>
+      </div>
+    </div>
+
+    <div id="modal-endless" class="modal-backdrop">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <h2>ENDLESS SURVIVAL</h2>
+          <button class="modal-close" data-close-modal>✕</button>
+        </div>
+        <div class="endless-info-box">
+          <div class="endless-rule">🪖 <strong>Strict 60-Troop Cap:</strong> Zero lag! Troops past 60 automatically promote into <strong>Veteran Firepower (PWR×)</strong> & golden helmets.</div>
+          <div class="endless-rule">☠ <strong>Boss Every 3 Waves:</strong> Dodge ground slams & push for the highest score!</div>
+        </div>
+        <div class="section-label">SELECT BATTLEFIELD</div>
+        <div id="endless-map-grid" class="endless-map-grid"></div>
+        <button id="btn-start-endless-go" class="arcade-btn btn-endless" style="margin-top: 14px;">
+          <span class="btn-shine"></span>
+          <span class="btn-main">DEPLOY ENDLESS ▶</span>
+        </button>
+      </div>
+    </div>
+
+    <div id="modal-armory" class="modal-backdrop">
+      <div class="modal-sheet">
+        <div class="modal-head">
+          <h2>SQUAD ARMORY</h2>
+          <div class="coin-pill compact"><span>🪙</span><span id="armory-coins">0</span></div>
+          <button class="modal-close" data-close-modal>✕</button>
+        </div>
+        <div id="armory-list" class="modal-scroll"></div>
+      </div>
+    </div>
+
+    <div id="modal-pause" class="modal-backdrop">
+      <div class="modal-sheet compact">
+        <div class="modal-head">
+          <h2>PAUSED</h2>
+        </div>
+        <div class="pause-stack">
+          <button id="btn-resume" class="arcade-btn btn-play"><span class="btn-main">RESUME ▶</span></button>
+          <button id="btn-restart" class="arcade-btn btn-secondary"><span>↻ RESTART</span></button>
+          <button id="btn-quit-menu" class="arcade-btn btn-danger"><span>🏠 MAIN MENU</span></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="modal-settings" class="modal-backdrop">
+      <div class="modal-sheet compact">
+        <div class="modal-head">
+          <h2>SETTINGS</h2>
+          <button class="modal-close" data-close-modal>✕</button>
+        </div>
+        <div class="settings-list">
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">Sound Effects</div>
+              <div class="setting-desc">Procedural combat audio</div>
+            </div>
+            <button id="toggle-sound" class="toggle-btn is-on">ON</button>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">Graphics Preset</div>
+              <div class="setting-desc">Locked 60 FPS optimization</div>
+            </div>
+            <button id="toggle-quality" class="toggle-btn is-on">ULTRA 60</button>
+          </div>
+          <div class="setting-row">
+            <div>
+              <div class="setting-name">Mobile Haptics</div>
+              <div class="setting-desc">Vibration on explosions & hits</div>
+            </div>
+            <button id="toggle-haptics" class="toggle-btn is-on">ON</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/ui.js"></script>
+</body>
+</html>
