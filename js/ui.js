@@ -512,6 +512,74 @@ class ZomborieUI {
   }
 }
 
+function initViewportStability() {
+  const root = document.documentElement;
+  let lastWidth = window.innerWidth;
+  let savedScrollY = 0;
+
+  const isTextInput = (el) => {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  };
+
+  const isCoarseMobile = () =>
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768;
+
+  const setStableVh = () => {
+    const h = window.innerHeight;
+    if (h > 0) {
+      root.style.setProperty('--stable-vh', `${h}px`);
+    }
+  };
+
+  setStableVh();
+
+  window.addEventListener('resize', () => {
+    const curW = window.innerWidth;
+    if (isTextInput(document.activeElement) && curW === lastWidth) return;
+    if (isCoarseMobile() && curW === lastWidth) return;
+    lastWidth = curW;
+    setStableVh();
+  }, { passive: true });
+
+  window.addEventListener('orientationchange', () => {
+    [120, 300].forEach((delay) => {
+      setTimeout(() => {
+        if (isTextInput(document.activeElement)) return;
+        lastWidth = window.innerWidth;
+        setStableVh();
+        if (window.scrollY !== 0) window.scrollTo(0, 0);
+      }, delay);
+    });
+  }, { passive: true });
+
+  document.addEventListener('focusin', (e) => {
+    if (!isTextInput(e.target)) return;
+    savedScrollY = window.scrollY || 0;
+  }, { passive: true });
+
+  document.addEventListener('focusout', (e) => {
+    if (!isTextInput(e.target)) return;
+    [80, 250].forEach((delay) => {
+      setTimeout(() => {
+        if (!isTextInput(document.activeElement)) {
+          window.scrollTo(0, savedScrollY);
+        }
+      }, delay);
+    });
+  }, { passive: true });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('scroll', () => {
+      if (!isTextInput(document.activeElement) && (window.scrollY !== 0 || window.scrollX !== 0)) {
+        window.scrollTo(0, 0);
+      }
+    }, { passive: true });
+  }
+}
+
 window.addEventListener('DOMContentLoaded', () => {
+  initViewportStability();
   new ZomborieUI();
 });

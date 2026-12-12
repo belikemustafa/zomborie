@@ -59,9 +59,11 @@ export class ZomborieGame {
     this.baseCamLook = new THREE.Vector3(0, 0.8, -11.5);
 
     this.dragging = false;
+    this.activePointerId = null;
     this.lastPointerX = 0;
     this.hasMovedOnce = false;
     this.keys = { left: false, right: false };
+    this._lastWindowW = window.innerWidth;
 
     this.fpsAccum = 0;
     this.fpsFrames = 0;
@@ -110,7 +112,20 @@ export class ZomborieGame {
 
     this.applyQuality(this.save.data.settings.quality || 'high');
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('resize', () => {
+      const ae = document.activeElement;
+      const isTextFocused = !!(ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable));
+      const curW = window.innerWidth;
+      if (isTextFocused && curW === this._lastWindowW) return;
+      this._lastWindowW = curW;
+      this.resize();
+    });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => {
+        this._lastWindowW = window.innerWidth;
+        this.resize();
+      }, 150);
+    });
   }
 
   applyQuality(quality) {
@@ -204,17 +219,35 @@ export class ZomborieGame {
       const sensitivity = (GAME_CONSTANTS.ROAD_WIDTH * 1.18) / Math.max(260, this.viewW);
       this.squad.setTargetX(this.squad.targetX + dx * sensitivity);
     };
-    const onUp = () => {
+    const onUp = (e) => {
+      if (e && this.activePointerId !== null && e.pointerId !== this.activePointerId) return;
+      this.activePointerId = null;
       this.dragging = false;
     };
 
     stage.addEventListener('pointerdown', (e) => {
+      if (this.state !== 'PLAYING') return;
+      if (this.activePointerId !== null && this.activePointerId !== e.pointerId) return;
+      this.activePointerId = e.pointerId;
       stage.setPointerCapture?.(e.pointerId);
       onDown(e.clientX);
     });
-    stage.addEventListener('pointermove', (e) => onMove(e.clientX));
+    stage.addEventListener('pointermove', (e) => {
+      if (this.activePointerId !== null && e.pointerId !== this.activePointerId) return;
+      onMove(e.clientX);
+    });
     stage.addEventListener('pointerup', onUp);
     stage.addEventListener('pointercancel', onUp);
+    stage.addEventListener('lostpointercapture', onUp);
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        this.activePointerId = null;
+        this.dragging = false;
+        this.keys.left = false;
+        this.keys.right = false;
+      }
+    });
 
     window.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') {
@@ -272,6 +305,7 @@ export class ZomborieGame {
     this.scrollSpeed = lvl.scrollSpeed;
     this.hasMovedOnce = false;
     this.dragging = false;
+    this.activePointerId = null;
 
     this._clearWorldEntities();
     this.world.setMap(lvl.mapIndex);
@@ -308,6 +342,7 @@ export class ZomborieGame {
     this.scrollSpeed = 15.8;
     this.hasMovedOnce = false;
     this.dragging = false;
+    this.activePointerId = null;
 
     this.endlessDynamicMaps = mapSelection < 0;
     this.endlessMapIndex = mapSelection < 0 ? 0 : mapSelection;
@@ -335,6 +370,8 @@ export class ZomborieGame {
 
   returnToMenu() {
     this.state = 'MENU';
+    this.dragging = false;
+    this.activePointerId = null;
     this._clearWorldEntities();
     const lvl = LEVELS[(this.save.data.selectedLevel || 1) - 1] || LEVELS[0];
     this.world.setMap(lvl.mapIndex);
@@ -345,6 +382,7 @@ export class ZomborieGame {
     if (this.state !== 'PLAYING') return;
     this.state = 'PAUSED';
     this.dragging = false;
+    this.activePointerId = null;
     this.onEvent('PAUSED');
   }
 

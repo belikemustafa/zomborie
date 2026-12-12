@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zomborie-v2';
+const CACHE_NAME = 'zomborie-v3';
 const ASSETS = [
   './',
   './index.html',
