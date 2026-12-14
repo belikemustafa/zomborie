@@ -241,7 +241,7 @@ class ZomborieUI {
 
       worldLevels.forEach((lvl) => {
         const unlocked = lvl.id <= d.unlockedLevel;
-        const stars = d.stars[lvl.id] || 0;
+        const stars = Math.max(0, Math.min(3, Math.floor(Number(d.stars[lvl.id]) || 0)));
         const selected = lvl.id === d.selectedLevel;
 
         const btn = document.createElement('button');
@@ -335,10 +335,13 @@ class ZomborieUI {
     const s = this.save.data.settings;
     $('toggle-sound').textContent = s.sound ? 'ON' : 'OFF';
     $('toggle-sound').classList.toggle('is-on', s.sound);
+    $('toggle-sound').setAttribute('aria-pressed', String(Boolean(s.sound)));
     $('toggle-quality').textContent = s.quality === 'high' ? 'HIGH' : 'MED';
     $('toggle-quality').classList.toggle('is-on', s.quality === 'high');
+    $('toggle-quality').setAttribute('aria-pressed', String(s.quality === 'high'));
     $('toggle-haptics').textContent = s.haptics ? 'ON' : 'OFF';
     $('toggle-haptics').classList.toggle('is-on', s.haptics);
+    $('toggle-haptics').setAttribute('aria-pressed', String(Boolean(s.haptics)));
   }
 
   _showBanner(title, subtitle = '', tone = 'info') {

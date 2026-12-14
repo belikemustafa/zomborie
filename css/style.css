@@ -12,6 +12,34 @@
   --steel-mid: #222b38;
   --steel-light: #354152;
   --border-hard: #0c1017;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+:where(button, a, input, select, [tabindex]):focus-visible {
+  outline: 2px solid #fde047;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .game-btn:hover:not(:disabled),
+  .gear-btn:hover,
+  .lvl-tile.unlocked:hover,
+  .endless-map-chip:hover,
+  .upg-buy.can-buy:hover {
+    filter: brightness(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float-popup,
+  .notif-dot,
+  .game-btn,
+  .lvl-tile,
+  .endless-map-chip,
+  .upg-buy {
+    animation: none !important;
+    transition-duration: 120ms !important;
+  }
 }
 
 *, *::before, *::after {
