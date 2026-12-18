@@ -36,12 +36,66 @@ export class SaveManager {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return structuredClone(DEFAULT_SAVE);
       const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return structuredClone(DEFAULT_SAVE);
+      }
+
+      const clampInt = (val, min, max, fallback) => {
+        if (val === undefined || val === null || val === '') return fallback;
+        const n = Number(val);
+        if (!Number.isFinite(n)) return fallback;
+        return Math.max(min, Math.min(max, Math.floor(n)));
+      };
+
+      const rawUpgrades = parsed.upgrades && typeof parsed.upgrades === 'object' && !Array.isArray(parsed.upgrades)
+        ? parsed.upgrades
+        : {};
+      const upgrades = {};
+      for (const key of Object.keys(DEFAULT_SAVE.upgrades)) {
+        const def = UPGRADES.find((u) => u.id === key);
+        const maxLvl = def ? def.maxLevel : 0;
+        const rawVal = Object.prototype.hasOwnProperty.call(rawUpgrades, key)
+          ? rawUpgrades[key]
+          : DEFAULT_SAVE.upgrades[key];
+        upgrades[key] = clampInt(rawVal, 0, maxLvl, DEFAULT_SAVE.upgrades[key]);
+      }
+
+      const rawStars = parsed.stars && typeof parsed.stars === 'object' && !Array.isArray(parsed.stars)
+        ? parsed.stars
+        : {};
+      const stars = {};
+      for (let lvl = 1; lvl <= 15; lvl++) {
+        const key = String(lvl);
+        if (Object.prototype.hasOwnProperty.call(rawStars, key)) {
+          stars[lvl] = clampInt(rawStars[key], 0, 3, 0);
+        }
+      }
+
+      const rawSettings = parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)
+        ? parsed.settings
+        : {};
+      const settings = {
+        sound: typeof rawSettings.sound === 'boolean' ? rawSettings.sound : DEFAULT_SAVE.settings.sound,
+        quality: rawSettings.quality === 'high' || rawSettings.quality === 'medium'
+          ? rawSettings.quality
+          : DEFAULT_SAVE.settings.quality,
+        haptics: typeof rawSettings.haptics === 'boolean' ? rawSettings.haptics : DEFAULT_SAVE.settings.haptics,
+      };
+
+      const unlockedLevel = clampInt(parsed.unlockedLevel, 1, 15, DEFAULT_SAVE.unlockedLevel);
+      const selectedLevel = clampInt(parsed.selectedLevel, 1, 15, DEFAULT_SAVE.selectedLevel);
+
       return {
-        ...structuredClone(DEFAULT_SAVE),
-        ...parsed,
-        upgrades: { ...DEFAULT_SAVE.upgrades, ...(parsed.upgrades || {}) },
-        settings: { ...DEFAULT_SAVE.settings, ...(parsed.settings || {}) },
-        stars: { ...(parsed.stars || {}) },
+        coins: clampInt(parsed.coins, 0, Number.MAX_SAFE_INTEGER, DEFAULT_SAVE.coins),
+        unlockedLevel,
+        stars,
+        upgrades,
+        endlessBestWave: clampInt(parsed.endlessBestWave, 0, Number.MAX_SAFE_INTEGER, DEFAULT_SAVE.endlessBestWave),
+        endlessBestScore: clampInt(parsed.endlessBestScore, 0, Number.MAX_SAFE_INTEGER, DEFAULT_SAVE.endlessBestScore),
+        endlessBestKills: clampInt(parsed.endlessBestKills, 0, Number.MAX_SAFE_INTEGER, DEFAULT_SAVE.endlessBestKills),
+        selectedLevel,
+        endlessMapIndex: clampInt(parsed.endlessMapIndex, -1, 4, DEFAULT_SAVE.endlessMapIndex),
+        settings,
       };
     } catch {
       return structuredClone(DEFAULT_SAVE);

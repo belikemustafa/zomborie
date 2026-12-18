@@ -302,7 +302,7 @@ class ZomborieUI {
     $('armory-coins').textContent = this.save.data.coins.toLocaleString();
 
     UPGRADES.forEach((u) => {
-      const lvl = this.save.data.upgrades[u.id] || 0;
+      const lvl = Math.max(0, Math.min(u.maxLevel, Math.floor(Number(this.save.data.upgrades[u.id]) || 0)));
       const isMax = lvl >= u.maxLevel;
       const cost = this.save.getUpgradeCost(u.id);
       const affordable = !isMax && this.save.data.coins >= cost;
